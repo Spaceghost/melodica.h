@@ -9,22 +9,8 @@
 #include MELODICA_HEADER
 
 static const char payload[] =
-"{\"tracks\":[{\"userSeed\":\"G1473\",\"genre\":[\"Rock\"],"
-"\"monthlyListening\":0,\"listeningTimestamp\":\"1512414066099\","
-"\"shareLandingURL\":\"https://example.invalid/share\",\"isSeed\":false,"
-"\"allowStartStationFromTrack\":true,\"allowShareTrack\":true,"
-"\"allowBuyTrack\":true,\"allowTiredOfTrack\":true,"
-"\"allowSkipTrackWithoutLimit\":false,\"allowSkip\":true,"
-"\"allowFeedback\":true,\"composerName\":\"\","
-"\"artistSeoToken\":\"artist/token\",\"albumSeoToken\":\"album/token\","
-"\"isCompilation\":false,\"amazonUrl\":\"https://example.invalid/a\","
-"\"albumTitle\":\"An Album\",\"artistName\":\"An Artist\","
-"\"songTitle\":\"A Song\",\"trackToken\":\"PT-long-token-for-benchmark-0123456789\","
-"\"identity\":\"41561d0348209a43fd397f2baa1b41ad\",\"trackLength\":188,"
-"\"stationId\":\"3793312577613735337\",\"fileGain\":\"-3.75\","
-"\"audioEncoding\":\"aacplus\",\"audioTokenId\":\"jp6ta2492\","
-"\"audioURL\":\"https://audio.example.invalid/access/long/path?token=abcdef0123456789\","
-"\"rights\":[\"replayRequiresReward\",\"allowSkipAfterLimit\",\"allowReplay\"]}]}";
+#include "payload.inc"
+;
 
 static volatile uint64_t sink;
 

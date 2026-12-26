@@ -27,3 +27,5 @@ New implementations get one baseline attempt. They remain only if they are plaus
 Run `./tools/language-bakeoff.sh` from the repository root with Zig 0.16.0, Odin, Clang, Nim, Gambit and its development headers installed. The script bootstraps the pinned Nelua and Blood compilers. The Blood archive exports `lab_find_string` through a small adapter over [the protocol lookup](../impl/blood/lookup.blood). Its linked size includes the native runtime and it emits zero bytes of C.
 
 Native entries can win `lab/WINNER`. Only standalone C99 headers can win the release bake-off.
+
+The Nelua entry shares its bounded key search with the `probe` header candidate. The handwritten C and Blood entries implement their own versions of that strategy. All three use the first capital of a camelCase field to narrow the search before checking the entire quoted key.

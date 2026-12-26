@@ -1,4 +1,5 @@
 #include "../abi.h"
+#include <string.h>
 
 static int is_ws(unsigned char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
@@ -69,14 +70,27 @@ int lab_find_string(const char *json_, size_t json_len,
     if (!json_ || !key_ || !value_offset || !value_len) return LAB_BAD_ARGUMENT;
     const unsigned char *json = (const unsigned char *)json_;
     const unsigned char *key = (const unsigned char *)key_;
-    if (key_len + 2 > json_len) return LAB_NOT_FOUND;
+    if (json_len < 3 || key_len > json_len - 3) return LAB_NOT_FOUND;
 
-    for (size_t i = 0; i + key_len + 2 <= json_len; ++i) {
-        if (json[i] != '"' || quote_is_escaped(json, i)) continue;
-        size_t k = 0;
-        while (k < key_len && json[i + 1 + k] == key[k]) ++k;
-        if (k != key_len || json[i + 1 + key_len] != '"') continue;
-        const size_t after = skip_ws(json, json_len, i + key_len + 2);
+    /* As in Blood, prefer the first capital to a common initial byte. */
+    size_t delta = key_len ? 1 : 0;
+    for (size_t k = 0; k < key_len; ++k) {
+        if (key[k] >= 'A' && key[k] <= 'Z') {
+            delta = k + 1;
+            break;
+        }
+    }
+    const int needle = delta ? key[delta - 1] : '"';
+    const size_t limit = json_len - key_len - 2;
+    size_t i = 0;
+    while (i < limit) {
+        const unsigned char *hit = memchr(json + i + delta, needle, limit - i);
+        if (!hit) break;
+        const size_t quote = (size_t)(hit - json) - delta;
+        i = quote + 1;
+        if (json[quote] != '"' || json[i + key_len] != '"' ||
+            memcmp(json + i, key, key_len) != 0 || quote_is_escaped(json, quote)) continue;
+        const size_t after = skip_ws(json, json_len, i + key_len + 1);
         if (after < json_len && json[after] == ':')
             return parse_string(json, json_len, after + 1,
                                 value_offset, value_len);

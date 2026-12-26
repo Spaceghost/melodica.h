@@ -1,0 +1,57 @@
+-- Blood's camelCase probe, using bounded C99 string functions.
+require 'src.value'
+local function memchr(s: pointer, c: cint, n: csize): pointer <cimport,cinclude'<string.h>'> end
+local function memcmp(a: pointer, b: pointer, n: csize): cint <cimport,cinclude'<string.h>'> end
+
+-- Match the opening quote and complete key. The caller checks the closing
+-- quote. Ignore key-shaped text after an odd number of backslashes.
+global function melodica_key_at(json: *[0]cchar, quote: csize,
+                                key: cstring <const>, n: csize): boolean
+  if json[quote] ~= '"'_cchar or memcmp(&json[quote + 1], key, n) ~= 0 then return false end
+  local start = quote
+  while start > 0 and json[start - 1] == '\\'_cchar do start = start - 1 end
+  return (quote - start) % 2 == 0
+end
+
+global function melodica_probe(json: *[0]cchar, len: csize, key: *[0]cchar,
+                              n: csize, value: *csize): cint
+  local NOT_FOUND: cint <comptime> = 1
+  if len < 3 or n > len - 3 then return NOT_FOUND end
+
+  -- Choose the first capital or the initial byte. For an empty key,
+  -- search for the opening quote itself.
+  local delta: csize = 0
+  local needle: cint = '"'_cchar
+  if n > 0 then
+    delta = 1
+    needle = key[0]
+    local k: csize = 0
+    while k < n do
+      if key[k] >= 'A'_cchar and key[k] <= 'Z'_cchar then
+        delta = k + 1
+        needle = key[k]
+        break
+      end
+      k = k + 1
+    end
+  end
+
+  -- One probe byte per possible opening quote. Reserve room for
+  -- the closing quote and colon even when the key is empty.
+  local limit = len - n - 2
+  local i: csize = 0
+  while i < limit do
+    local hit = memchr(&json[i + delta], needle, limit - i)
+    if hit == nilptr then break end
+    local quote: csize = (@usize)(hit) - (@usize)(json) - delta
+    i = quote + 1
+    if json[i + n] == '"'_cchar and melodica_key_at(json, quote, (@cstring)(key), n) then
+      local colon = melodica_skip_ws(json, len, i + n + 1)
+      if colon < len and json[colon] == ':'_cchar then
+        $value = colon + 1
+        return 0
+      end
+    end
+  end
+  return NOT_FOUND
+end

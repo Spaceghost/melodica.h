@@ -12,7 +12,7 @@ mkdir -p build/c build/headers build/bin build/metrics dist
 : > build/metrics/raw.tsv
 : > build/metrics/sizes.tsv
 
-candidates=(scan hash tiny dispatch)
+candidates=(scan hash tiny dispatch probe)
 benchmarks=("${candidates[@]}" blood)
 for name in "${candidates[@]}"; do
   echo "==> generating $name"

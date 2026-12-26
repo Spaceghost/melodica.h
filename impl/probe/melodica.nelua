@@ -1,0 +1,128 @@
+-- Use Blood's selective byte search and one-pass track parser in the C99 header.
+require 'src.probe'
+require 'src.protocol'
+require 'src.types'
+
+local OK: cint <comptime> = 0
+local BAD_ARGUMENT: cint <comptime> = 4
+
+global function melodica_find_string(json: cstring <const>, json_len: csize,
+                                     key: cstring <const>, key_len: csize,
+                                     value_offset: *csize, value_len: *csize): cint
+                                     <cexport, codename 'melodica_find_string'>
+  if json == nilptr or key == nilptr or value_offset == nilptr or
+     value_len == nilptr then return BAD_ARGUMENT end
+  local json_bytes: *[0]cchar = (@*[0]cchar)(json)
+  local key_bytes: *[0]cchar = (@*[0]cchar)(key)
+  local pos: csize = 0
+  local status = melodica_probe(json_bytes, json_len, key_bytes, key_len, &pos)
+  if status ~= OK then return status end
+  return melodica_parse_string_at(json_bytes, json_len, pos, value_offset, value_len)
+end
+
+global function melodica_find_bool(json: cstring <const>, json_len: csize,
+                                   key: cstring <const>, key_len: csize,
+                                   value: *cint): cint
+                                   <cexport, codename 'melodica_find_bool'>
+  if json == nilptr or key == nilptr or value == nilptr then return BAD_ARGUMENT end
+  local json_bytes: *[0]cchar = (@*[0]cchar)(json)
+  local key_bytes: *[0]cchar = (@*[0]cchar)(key)
+  local pos: csize = 0
+  local status = melodica_probe(json_bytes, json_len, key_bytes, key_len, &pos)
+  if status ~= OK then return status end
+  return melodica_parse_bool_at(json_bytes, json_len, pos, value)
+end
+
+global function melodica_find_u64(json: cstring <const>, json_len: csize,
+                                  key: cstring <const>, key_len: csize,
+                                  value: *uint64): cint
+                                  <cexport, codename 'melodica_find_u64'>
+  if json == nilptr or key == nilptr or value == nilptr then return BAD_ARGUMENT end
+  local json_bytes: *[0]cchar = (@*[0]cchar)(json)
+  local key_bytes: *[0]cchar = (@*[0]cchar)(key)
+  local pos: csize = 0
+  local status = melodica_probe(json_bytes, json_len, key_bytes, key_len, &pos)
+  if status ~= OK then return status end
+  return melodica_parse_u64_at(json_bytes, json_len, pos, value)
+end
+
+local SONG_TITLE: uint32 <comptime> = 1
+local ARTIST_NAME: uint32 <comptime> = 2
+local ALBUM_TITLE: uint32 <comptime> = 4
+local TRACK_TOKEN: uint32 <comptime> = 8
+local STATION_ID: uint32 <comptime> = 16
+local AUDIO_URL: uint32 <comptime> = 32
+local AUDIO_ENCODING: uint32 <comptime> = 64
+local TRACK_LENGTH: uint32 <comptime> = 128
+local ALLOW_SKIP: uint32 <comptime> = 256
+local TRACK_ALL: uint32 <comptime> = 511
+
+-- Whole tracks can contain long strings and nested objects. Only inspect
+-- bytes next to colons, and verify both delimiters before reading a field.
+local function memchr(s: pointer, c: cint, n: csize): pointer <cimport,cinclude'<string.h>'> end
+
+local function key_is(bytes: *[0]cchar, stop: csize, key: cstring <const>, n: csize): boolean
+  return stop > n and melodica_key_at(bytes, stop - n - 1, key, n)
+end
+
+global function melodica_parse_track(json: cstring <const>, len: csize,
+                                     track: *melodica_track_view): cint
+                                     <cexport, codename 'melodica_parse_track'>
+  if json == nilptr or track == nilptr then return BAD_ARGUMENT end
+  $track = {}
+  local bytes: *[0]cchar = (@*[0]cchar)(json)
+  local i: csize = 0
+  while i < len do
+    local hit = memchr(&bytes[i], ':'_cchar, len - i)
+    if hit == nilptr then break end
+    local colon: csize = (@usize)(hit) - (@usize)(bytes)
+    i = colon + 1
+    local k = colon
+    while k > 0 and (bytes[k - 1] == ' '_cchar or bytes[k - 1] == '\t'_cchar or
+                     bytes[k - 1] == '\r'_cchar or bytes[k - 1] == '\n'_cchar) do
+      k = k - 1
+    end
+    if k < 2 or bytes[k - 1] ~= '"'_cchar then continue end
+    local stop = k - 1
+    local last = bytes[stop - 1]
+    local flag: uint32 = 0
+    local dest: *melodica_slice = nilptr
+    if last == 'e'_cchar then
+      if key_is(bytes, stop, "songTitle", 9) then
+        flag, dest = SONG_TITLE, &track.song_title
+      elseif key_is(bytes, stop, "artistName", 10) then
+        flag, dest = ARTIST_NAME, &track.artist_name
+      elseif key_is(bytes, stop, "albumTitle", 10) then
+        flag, dest = ALBUM_TITLE, &track.album_title
+      end
+    elseif last == 'n'_cchar and key_is(bytes, stop, "trackToken", 10) then
+      flag, dest = TRACK_TOKEN, &track.track_token
+    elseif last == 'd'_cchar and key_is(bytes, stop, "stationId", 9) then
+      flag, dest = STATION_ID, &track.station_id
+    elseif last == 'L'_cchar and key_is(bytes, stop, "audioURL", 8) then
+      flag, dest = AUDIO_URL, &track.audio_url
+    elseif last == 'g'_cchar and key_is(bytes, stop, "audioEncoding", 13) then
+      flag, dest = AUDIO_ENCODING, &track.audio_encoding
+    elseif last == 'h'_cchar and key_is(bytes, stop, "trackLength", 11) then
+      flag = TRACK_LENGTH
+    elseif last == 'p'_cchar and key_is(bytes, stop, "allowSkip", 9) then
+      flag = ALLOW_SKIP
+    end
+    if flag == 0 or (track.present & flag) ~= 0 then continue end
+    local status: cint
+    if flag == TRACK_LENGTH then
+      status = melodica_parse_u64_at(bytes, len, i, &track.track_length)
+    elseif flag == ALLOW_SKIP then
+      status = melodica_parse_bool_at(bytes, len, i, &track.allow_skip)
+    else
+      status = melodica_parse_string_at(bytes, len, i, &dest.offset, &dest.length)
+      if status == OK then i = dest.offset + dest.length + 1 end
+    end
+    if status ~= OK then return status end
+    track.present = track.present | flag
+    if track.present == TRACK_ALL then break end
+  end
+  return OK
+end
+
+require 'src.collection'

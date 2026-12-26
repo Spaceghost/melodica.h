@@ -41,6 +41,39 @@ int main(void) {
   CHECK(strcmp(MELODICA_ENDPOINT_STATION_FEEDBACK, "/api/v1/station/getStationFeedback") == 0);
 
   {
+    /* The candidate window ends at the last possible colon. Neither input
+     * is NUL-terminated, and the key's only capital is its final byte. */
+    const char key[] = {'k', 'X'};
+    const char raw[] = {'"', 'k', 'X', '"', ':', '"', 'v', '"'};
+    CHECK(melodica_find_string(raw, sizeof raw, key, sizeof key, &off, &len) == MELODICA_OK);
+    CHECK(off == 6 && len == 1);
+    CHECK(melodica_find_string(raw, 5, key, sizeof key, &off, &len) == MELODICA_INVALID_JSON);
+    CHECK(melodica_find_string(raw, 4, key, sizeof key, &off, &len) == MELODICA_NOT_FOUND);
+    CHECK(melodica_find_string(raw, 0, key, sizeof key, &off, &len) == MELODICA_NOT_FOUND);
+    CHECK(melodica_find_string("\"\":\"\"", 5, "", 0, &off, &len) == MELODICA_OK);
+    CHECK(off == 4 && len == 0);
+    const char utf8[] = "{\"雪\":\"déjà vu\"}";
+    CHECK(melodica_find_string(utf8, sizeof utf8 - 1, "雪", sizeof "雪" - 1, &off, &len) == MELODICA_OK);
+    CHECK(bytes_eq(utf8 + off, len, "déjà vu"));
+  }
+
+  {
+    const char json[] =
+      "{\"e\":\"text: \\\"songTitle\\\":\\\"fake\\\"\","
+      "\"prefixartistName\":\"no\",\"stationIdSuffix\":\"no\","
+      "\"x\":\"albumTitle:\",\"audioURL\" \t\r\n: \"https://example.invalid/:a\","
+      "\"nested\":{\"albumTitle\":\"a:b\",\"allowSkip\" :false}}";
+    melodica_track_view track;
+    memset(&track, 0xff, sizeof track);
+    CHECK(melodica_parse_track(json, sizeof json - 1, &track) == MELODICA_OK);
+    CHECK(track.present == (MELODICA_TRACK_ALBUM_TITLE | MELODICA_TRACK_AUDIO_URL | MELODICA_TRACK_ALLOW_SKIP));
+    CHECK(slice_eq(json, track.audio_url, "https://example.invalid/:a"));
+    CHECK(slice_eq(json, track.album_title, "a:b"));
+    CHECK(!track.allow_skip && track.artist_name.length == 0 && track.song_title.offset == 0);
+    CHECK(melodica_find_string(json, sizeof json - 1, "artistName", 10, &off, &len) == MELODICA_NOT_FOUND);
+  }
+
+  {
     const char json[] =
       "{\"note\":\"ignore \\\"authToken\\\":\\\"trap\\\" here\","
       "\"authToken\":\"token-123\",\"allowSkip\":false,"

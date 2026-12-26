@@ -41,9 +41,17 @@ Tracks, stations, and login responses are offsets and lengths into the caller's 
 
 ## Release bake-off
 
-Four Nelua-authored release implementations coexist on `master` behind one ABI. `tools/bakeoff.sh` runs `scan`, `hash`, `tiny`, `dispatch`, and native Blood through conformance, sanitizers, and interleaved lookup and track benchmarks. Only the four C99 headers enter release scoring. The script cross-compiles the winner and promotes it to `dist/melodica.h`.
+Five Nelua-authored C99 implementations compete on `master` behind one ABI. `tools/bakeoff.sh` runs `scan`, `hash`, `tiny`, `dispatch`, `probe` and native Blood through conformance, sanitizers and interleaved lookup and track benchmarks. The release score balances speed, object bytes and header bytes for the single-header candidates. The script cross-compiles the winner and promotes it to [dist/melodica.h](dist/melodica.h).
+
+The [probe candidate](impl/probe/melodica.nelua) brings Blood's bounded key search and single-pass track parser to C99. The Nelua lookup lab uses [the same search](src/probe.nelua). The handwritten C entry implements the same strategy independently.
 
 The release remains one dependency-free C99 header. Consumers do not need any of the benchmark toolchains.
+
+### WebAssembly from the release header
+
+Run `./tools/build-wasm.sh` with Zig 0.16.0 and Node.js to build and test `build/wasm/melodica-core.wasm`. CI publishes the module as `melodica-core-wasm`. It has no host imports. Call `_initialize()` once, reserve space starting at `__heap_base.value` and grow the exported memory as needed. See [the loader](tools/wasm.mjs) and [ABI tests](tests/wasm-abi.mjs) for examples.
+
+After building both protocol modules, run `node bench/wasm.mjs` to compare their file sizes and median call times. The [Wasm results](dist/WASM.tsv) and [native results](dist/BENCHMARK.tsv) use the same track fixture.
 
 ## Blood implementation
 
@@ -75,7 +83,7 @@ node tests/blood-wasm.mjs
 
 The [bake-off workflow](.github/workflows/bakeoff.yml) publishes these files together as `melodica-blood-wasm`. Each exports its own memory and has no host imports. After instantiation call `__wasm_call_ctors()` once. Allocate with `blood_alloc(bytes, 16)`, obtain a fresh view of `memory.buffer` after allocation, and release with `blood_free(pointer, bytes)`. Keep the input alive while reading slices.
 
-The [protocol declarations](include/melodica.h.head) use the wasm32 C layout. Pointers, `size_t` outputs, and cursors are 4 bytes. The track, station, and login views occupy 80, 44, and 36 bytes respectively. Track length remains a 64-bit unsigned integer at byte 64. Strings are raw JSON slices with UTF-8 byte offsets and lengths. See [the Node tests](tests/blood-wasm.mjs) for working calls to every export.
+The [protocol declarations](include/melodica.h.head) use the wasm32 C layout. Pointers, `size_t` outputs, and cursors are 4 bytes. The track, station, and login views occupy 80, 44, and 36 bytes respectively. Track length remains a 64-bit unsigned integer at byte 64. Strings are raw JSON slices with UTF-8 byte offsets and lengths. See [the Node tests](tests/wasm-abi.mjs) for working calls to every export.
 
 ## Development rule
 

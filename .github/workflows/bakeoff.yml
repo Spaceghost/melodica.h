@@ -63,6 +63,18 @@ jobs:
           ./tools/build-blood.sh lab wasm
           node tests/blood-wasm.mjs
 
+      - name: Build the winning C99 header for Wasm and compare both modules
+        run: |
+          set -eo pipefail
+          ./tools/build-wasm.sh
+          node bench/wasm.mjs | tee dist/WASM.tsv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melodica-core-wasm
+          path: build/wasm/melodica-core.wasm
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: melodica-blood-wasm
@@ -75,14 +87,14 @@ jobs:
       - name: Publish winning generated header to master
         shell: bash
         run: |
-          if [[ -z "$(git status --porcelain -- dist/melodica.h dist/WINNER dist/BENCHMARK.tsv)" ]]; then
+          if [[ -z "$(git status --porcelain -- dist/melodica.h dist/WINNER dist/BENCHMARK.tsv dist/WASM.tsv)" ]]; then
             echo "release artifact already matches the winner"
             exit 0
           fi
           winner=$(cat dist/WINNER)
           git config user.name "melodica bake-off"
           git config user.email "actions@users.noreply.github.com"
-          git add dist/melodica.h dist/WINNER dist/BENCHMARK.tsv
+          git add dist/melodica.h dist/WINNER dist/BENCHMARK.tsv dist/WASM.tsv
           git commit -m "bakeoff: promote ${winner} implementation"
           # The language bake-off may have published its results first.
           git pull --rebase origin master
@@ -94,6 +106,7 @@ jobs:
           name: melodica-bakeoff
           path: |
             build/metrics/results.tsv
+            dist/WASM.tsv
             build/metrics/raw.tsv
             build/metrics/sizes.tsv
             build/metrics/times-*.txt

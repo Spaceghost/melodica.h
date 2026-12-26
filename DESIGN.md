@@ -102,7 +102,13 @@ The release profile therefore omits Nelua's host-ABI static assertions and inste
 
 `blood` uses a bounded byte search for a capital letter in camelCase keys, with a first-byte fallback. It verifies the entire quoted key and checks for a colon. For whole tracks it scans colons in one pass, using the final key byte to narrow the set of names to compare. The lab and protocol packages share the lookup implementation through `workspace.blood`.
 
+`probe` implements those two Blood strategies in portable C99 using bounded `memchr` and `memcmp` calls. It shares its scalar search with the Nelua lab. Every candidate position leaves room for both quotes and the colon. A track field is captured on its first match. String values keep their original byte offsets, including escapes.
+
 The C99 candidates share station parsing and collection iteration. If they become a meaningful hot path, candidates may specialize them too, but only under the same ABI and correctness gates.
+
+### WebAssembly comparison
+
+CI builds an import-free Wasm reactor from the actual winning header and tests its 20 functions against the same wasm32 layouts and guard bytes as Blood. The file sizes in `dist/WASM.tsv` count every shipped byte. Seven interleaved timing rounds follow a warmup. Inputs occupy the module's own memory before timing begins. The timings include the JavaScript call and exclude module startup, memory allocation, input transfer and decoding slices. The mixed lookup and track tests reuse the native fixture. Login parsing and escaping cover a short response and a 192-byte string with backslashes.
 
 ## REST surface policy
 
