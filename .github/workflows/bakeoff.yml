@@ -57,6 +57,18 @@ jobs:
       - name: Build, test, compare, and select
         run: ./tools/bakeoff.sh
 
+      - name: Verify freestanding Blood WebAssembly modules
+        run: |
+          ./tools/build-blood.sh melodica wasm
+          ./tools/build-blood.sh lab wasm
+          node tests/blood-wasm.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melodica-blood-wasm
+          path: build/blood/*.wasm
+          if-no-files-found: error
+
       - name: Reject whitespace damage
         run: git diff --check
 

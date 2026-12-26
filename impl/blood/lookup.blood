@@ -135,8 +135,8 @@ pub fn lookup_string(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
     let src = Input { data, len: json_len.to_u64() }
     let .Some(pos) = locate(src, Input { data: name, len: key_len.to_u64() }) else { return NOT_FOUND }
     let .Some(s) = string_at(src, pos) else { return INVALID_JSON }
-    offset.write(s.offset)
-    length.write(s.length)
+    write_size(offset, s.offset)
+    write_size(length, s.length)
     OK
 }
 

@@ -5,6 +5,7 @@ cd "$ROOT"
 
 package=${1:-melodica}
 mode=${2:-release}
+target=(--emit staticlib --lto off)
 case "$package" in
   melodica|lab) ;;
   *) echo "expected melodica or lab" >&2; exit 2 ;;
@@ -17,9 +18,13 @@ case "$mode" in
     # Leave sanitizer runtime symbols untouched by the static library prefixer.
     flags=(--opt 1 "--$mode")
     out="build/blood/$package-$mode.a" ;;
-  *) echo "expected release, asan or ubsan" >&2; exit 2 ;;
+  wasm)
+    target=(--emit cdylib --target wasm32-unknown-unknown --lto thin)
+    flags=(--release --opt 3)
+    out="build/blood/$package.wasm" ;;
+  *) echo "expected release, asan, ubsan or wasm" >&2; exit 2 ;;
 esac
 
 BLOOD=${BLOOD:-$(./tools/bootstrap-blood.sh)}
 mkdir -p build/blood
-"$BLOOD" build "$package" --emit staticlib --lto off "${flags[@]}" -o "$out"
+"$BLOOD" build "$package" "${target[@]}" "${flags[@]}" -o "$out"

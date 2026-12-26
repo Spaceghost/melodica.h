@@ -4,12 +4,12 @@ namespace melodica
 // affect nesting. The subrange carries its absolute offset into string_at.
 priv fn next_object(src: Input, key: std.ffi.CStr, cursor: std.ffi.MutPtr<u64>) -> Result<Input, i32>
     needs { std.Unsafe, Memory } {
-    let i = cursor.read()
+    let i = read_size(cursor)
     if i == 0 {
         let .Some(array) = field(src, key) else { return .Err(NOT_FOUND) }
         if array >= src.len || src.data.read_at(array) != '[' { return .Err(INVALID_JSON) }
         i = array + 1
-        cursor.write(i)
+        write_size(cursor, i)
     }
     i = skip_ws(src, i)
     if i >= src.len { return .Err(INVALID_JSON) }
@@ -31,7 +31,7 @@ priv fn next_object(src: Input, key: std.ffi.CStr, cursor: std.ffi.MutPtr<u64>) 
         } else if c == '}' {
             depth -= 1
             if depth == 0 {
-                cursor.write(i)
+                write_size(cursor, i)
                 return .Ok(Input { data: src.data.add(start), len: i - start, base: start })
             }
         }
@@ -47,7 +47,7 @@ pub fn track_next(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
     let .Some(dst) = track else { return BAD_ARGUMENT }
     provide { std.Unsafe, Memory } {
         match next_object(Input { data, len: json_len.to_u64() }, c"tracks", pos) {
-            .Ok(src) => store(dst, read_track(src))
+            .Ok(src) => store_track(dst, read_track(src))
             .Err(status) => status
         }
     }
@@ -61,7 +61,7 @@ pub fn station_next(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
     let .Some(dst) = station else { return BAD_ARGUMENT }
     provide { std.Unsafe, Memory } {
         match next_object(Input { data, len: json_len.to_u64() }, c"stations", pos) {
-            .Ok(src) => store(dst, read_station(src))
+            .Ok(src) => store_station(dst, read_station(src))
             .Err(status) => status
         }
     }

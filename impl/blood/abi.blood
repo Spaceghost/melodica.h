@@ -1,0 +1,131 @@
+namespace melodica
+
+// Blood 0.0.23 supports CSize parameters but no MutPtr<CSize>. Keep the
+// parser's offsets wide and convert only at the ABI boundary. All wasm32
+// offsets and counts originate in CSize arguments or the caller's cursor.
+priv fn write_size(dst: std.ffi.MutPtr<u64>, value: u64) needs { std.Unsafe } {
+    if std.os.target() is .Wasm {
+        std.ffi.MutPtr.from_raw<u32>(dst.raw()).write(value.to_u32())
+    } else {
+        dst.write(value)
+    }
+}
+
+priv fn read_size(src: std.ffi.MutPtr<u64>) -> u64 needs { std.Unsafe } {
+    if std.os.target() is .Wasm {
+        std.ffi.Ptr.from_raw<u32>(src.raw()).read().to_u64()
+    } else {
+        src.read()
+    }
+}
+
+// Mirror the public records with 32-bit size_t. In particular, track_length
+// stays uint64_t, with the padding and alignment supplied by repr(C).
+@repr(C) @derive(Copy)
+priv struct Slice32 {
+    offset: u32
+    length: u32
+}
+
+@repr(C) @derive(Copy)
+priv struct Track32 {
+    present: u32
+    song_title: Slice32
+    artist_name: Slice32
+    album_title: Slice32
+    track_token: Slice32
+    station_id: Slice32
+    audio_url: Slice32
+    audio_encoding: Slice32
+    track_length: u64
+    allow_skip: i32
+}
+
+@repr(C) @derive(Copy)
+priv struct Station32 {
+    present: u32
+    station_id: Slice32
+    pandora_id: Slice32
+    art_id: Slice32
+    name: Slice32
+    creator_webname: Slice32
+}
+
+@repr(C) @derive(Copy)
+priv struct Login32 {
+    present: u32
+    auth_token: Slice32
+    username: Slice32
+    web_name: Slice32
+    user_id: Slice32
+}
+
+priv fn narrow(s: Slice) -> Slice32 {
+    Slice32 { offset: s.offset.to_u32(), length: s.length.to_u32() }
+}
+
+priv fn store_track(dst: std.ffi.MutPtr<Track>, result: Result<Track, i32>) -> i32 needs { std.Unsafe } {
+    if std.os.target() is .Wasm {
+        match result {
+            .Err(status) => status
+            .Ok(t) => {
+                std.ffi.MutPtr.from_raw<Track32>(dst.raw()).write(Track32 {
+                    present: t.present
+                    song_title: narrow(t.song_title)
+                    artist_name: narrow(t.artist_name)
+                    album_title: narrow(t.album_title)
+                    track_token: narrow(t.track_token)
+                    station_id: narrow(t.station_id)
+                    audio_url: narrow(t.audio_url)
+                    audio_encoding: narrow(t.audio_encoding)
+                    track_length: t.track_length
+                    allow_skip: t.allow_skip
+                })
+                OK
+            }
+        }
+    } else {
+        store(dst, result)
+    }
+}
+
+priv fn store_station(dst: std.ffi.MutPtr<Station>, result: Result<Station, i32>) -> i32 needs { std.Unsafe } {
+    if std.os.target() is .Wasm {
+        match result {
+            .Err(status) => status
+            .Ok(s) => {
+                std.ffi.MutPtr.from_raw<Station32>(dst.raw()).write(Station32 {
+                    present: s.present
+                    station_id: narrow(s.station_id)
+                    pandora_id: narrow(s.pandora_id)
+                    art_id: narrow(s.art_id)
+                    name: narrow(s.name)
+                    creator_webname: narrow(s.creator_webname)
+                })
+                OK
+            }
+        }
+    } else {
+        store(dst, result)
+    }
+}
+
+priv fn store_login(dst: std.ffi.MutPtr<Login>, result: Result<Login, i32>) -> i32 needs { std.Unsafe } {
+    if std.os.target() is .Wasm {
+        match result {
+            .Err(status) => status
+            .Ok(login) => {
+                std.ffi.MutPtr.from_raw<Login32>(dst.raw()).write(Login32 {
+                    present: login.present
+                    auth_token: narrow(login.auth_token)
+                    username: narrow(login.username)
+                    web_name: narrow(login.web_name)
+                    user_id: narrow(login.user_id)
+                })
+                OK
+            }
+        }
+    } else {
+        store(dst, result)
+    }
+}

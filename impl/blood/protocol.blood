@@ -17,7 +17,7 @@ priv fn writer(output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
 }
 
 priv fn Writer.finish(w: Writer, ok: bool) -> i32 needs { std.Unsafe } {
-    w.written.write(w.pos)
+    write_size(w.written, w.pos)
     if ok { OK } else { NO_SPACE }
 }
 

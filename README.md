@@ -45,7 +45,7 @@ Four Nelua-authored release implementations coexist on `master` behind one ABI. 
 
 The release remains one dependency-free C99 header. Consumers do not need any of the benchmark toolchains.
 
-## Native Blood implementation
+## Blood implementation
 
 [`impl/blood`](impl/blood/) implements the full protocol ABI. The [lookup lab](lab/blood/) calls the same string lookup through its own entry point.
 
@@ -60,6 +60,20 @@ The release remains one dependency-free C99 header. Consumers do not need any of
 The Blood scripts require Clang 16+ and a 64-bit host. They download and verify Blood 0.0.23 into `.cache/blood` on Linux x86-64-v3, Linux arm64, or macOS arm64. Set `BLOOD` to use an existing compiler and `BLOOD_CC` to select Clang. On Ubuntu, install `clang lld libclang-rt-dev` for the focused tests. Both bake-offs also need their other language toolchains.
 
 To link the native implementation on Linux, include `dist/melodica.h` with `MELODICA_IMPLEMENTATION` **undefined** and link `build/blood/melodica.a -lm -ldl -pthread`. The archive includes Blood's runtime. The JSON views and request writers use caller-owned memory.
+
+### WebAssembly
+
+With `wasm-ld` on your path, build and test both freestanding modules with Node.js.
+
+```sh
+./tools/build-blood.sh melodica wasm   # build/blood/melodica.wasm
+./tools/build-blood.sh lab wasm        # build/blood/lab.wasm
+node tests/blood-wasm.mjs
+```
+
+The [bake-off workflow](.github/workflows/bakeoff.yml) publishes these files together as `melodica-blood-wasm`. Each exports its own memory and has no host imports. After instantiation call `__wasm_call_ctors()` once. Allocate with `blood_alloc(bytes, 16)`, obtain a fresh view of `memory.buffer` after allocation, and release with `blood_free(pointer, bytes)`. Keep the input alive while reading slices.
+
+The [protocol declarations](include/melodica.h.head) use the wasm32 C layout. Pointers, `size_t` outputs, and cursors are 4 bytes. The track, station, and login views occupy 80, 44, and 36 bytes respectively. Track length remains a 64-bit unsigned integer at byte 64. Strings are raw JSON slices with UTF-8 byte offsets and lengths. See [the Node tests](tests/blood-wasm.mjs) for working calls to every export.
 
 ## Development rule
 

@@ -140,7 +140,7 @@ pub fn parse_track(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
     let .Some(data) = json else { return BAD_ARGUMENT }
     let .Some(dst) = track else { return BAD_ARGUMENT }
     provide { std.Unsafe, Memory } {
-        store(dst, read_track(Input { data, len: json_len.to_u64() }))
+        store_track(dst, read_track(Input { data, len: json_len.to_u64() }))
     }
 }
 
@@ -150,7 +150,7 @@ pub fn parse_station(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
     let .Some(data) = json else { return BAD_ARGUMENT }
     let .Some(dst) = station else { return BAD_ARGUMENT }
     provide { std.Unsafe, Memory } {
-        store(dst, read_station(Input { data, len: json_len.to_u64() }))
+        store_station(dst, read_station(Input { data, len: json_len.to_u64() }))
     }
 }
 
@@ -160,6 +160,6 @@ pub fn parse_login(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
     let .Some(data) = json else { return BAD_ARGUMENT }
     let .Some(dst) = login else { return BAD_ARGUMENT }
     provide { std.Unsafe, Memory } {
-        store(dst, read_login(Input { data, len: json_len.to_u64() }))
+        store_login(dst, read_login(Input { data, len: json_len.to_u64() }))
     }
 }
