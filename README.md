@@ -63,6 +63,8 @@ To link the native implementation on Linux, include `dist/melodica.h` with `MELO
 
 ### WebAssembly
 
+Try the [live Blood demo](https://spacegho.st/use/melodica.h/#blood). It compares the track parser and the string lookup lab on editable JSON. The timing charts show native CI measurements. Download the hosted [protocol module](https://spacegho.st/melodica/app/melodica-blood.wasm) and [lookup module](https://spacegho.st/melodica/app/melodica-blood-lab.wasm) directly.
+
 With `wasm-ld` on your path, build and test both freestanding modules with Node.js.
 
 ```sh
