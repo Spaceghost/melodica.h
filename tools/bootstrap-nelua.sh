@@ -13,7 +13,7 @@ fi
 rm -rf "$CACHE"
 mkdir -p "$CACHE"
 git -C "$CACHE" init -q
-git -C "$CACHE" remote add origin https://github.com/Spaceghost/nelua-lang.git
+git -C "$CACHE" remote add origin https://github.com/Spaceghost/nelua.git
 git -C "$CACHE" fetch -q --depth=1 origin "$NELUA_COMMIT"
 git -C "$CACHE" checkout -q --detach FETCH_HEAD
 make -s -C "$CACHE"

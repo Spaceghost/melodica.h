@@ -8,6 +8,10 @@ on:
       - '!lab/BENCHMARK.tsv'
       - '!lab/WINNER'
       - '!lab/sac/**'
+      - 'impl/blood/**'
+      - 'workspace.blood'
+      - 'tools/bootstrap-blood.sh'
+      - 'tools/build-blood.sh'
       - 'tools/language-bakeoff.sh'
       - '.github/workflows/language-bakeoff.yml'
       - 'tools/bootstrap-nelua.sh'
@@ -55,10 +59,15 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           release: latest
-      - name: Install competitive C-emitter challengers
+      - name: Install Blood dependencies and C-emitter challengers
         run: |
           sudo apt-get update
-          sudo apt-get install -y nim gambc libgambit4-dev
+          sudo apt-get install -y clang lld nim gambc libgambit4-dev
+      - name: Cache pinned Blood compiler
+        uses: actions/cache@v4
+        with:
+          path: .cache/blood
+          key: melodica-blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/bootstrap-blood.sh') }}
       - name: Cache pinned Nelua compiler
         uses: actions/cache@v4
         with:
@@ -77,4 +86,6 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add lab/BENCHMARK.tsv lab/WINNER
           git commit -m "core-bakeoff: ${winner} wins string lookup"
+          # The protocol bake-off may have published its results first.
+          git pull --rebase origin master
           git push origin HEAD:master

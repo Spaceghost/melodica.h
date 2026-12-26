@@ -13,3 +13,4 @@ build/
 *.profraw
 *.profdata
 .DS_Store
+.blood/

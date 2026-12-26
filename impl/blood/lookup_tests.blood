@@ -1,0 +1,52 @@
+namespace melodica
+
+priv fn fixture(text: std.ffi.CStr) -> Input needs { std.Unsafe } {
+    Input { data: std.ffi.Ptr.from_raw<u8>(text.as_ptr()), len: text.len() }
+}
+
+test "lookup accepts empty keys and preserves escaped values" {
+    provide { std.Unsafe, Memory } {
+        let src = fixture(c"{\"\" \t: \"\\u263a\\n\"}")
+        let pos = field(src, c"") ?? 0
+        let value = string_at(src, pos) ?? Slice.default()
+        assert value.offset == 8
+        assert value.length == 8
+    }
+}
+
+test "a short or missing key never runs past the supplied range" {
+    provide { std.Unsafe, Memory } {
+        let src = fixture(c"{\"aKey\":\"v\"}")
+        assert field(Input { len: 1, ..src }, c"") is .None
+        assert field(Input { len: 6, ..src }, c"aKey") is .None
+        assert field(src, c"aKeyLongerThanInput") is .None
+        assert locate(src, Input { len: 18446744073709551615, ..src }) is .None
+    }
+}
+
+test "scalar decoders reject partial tokens and integer overflow" {
+    provide { std.Unsafe } {
+        assert bool_at(fixture(c"false]"), 0) is .Ok(0)
+        assert bool_at(fixture(c"truex"), 0) is .Err(2)
+        assert u64_at(fixture(c"00"), 0) is .Err(2)
+        assert u64_at(fixture(c"18446744073709551615"), 0) is .Ok(18446744073709551615)
+        assert u64_at(fixture(c"18446744073709551616"), 0) is .Err(5)
+        assert string_at(fixture(c"\"\\u012\""), 0) is .None
+        assert string_at(fixture(c"\"x\ny\""), 0) is .None
+    }
+}
+
+test "track dispatch verifies full names and ignores escaped decoys" {
+    provide { std.Unsafe, Memory } {
+        let src = fixture(c"{\"e\":\"\\\"songTitle\\\":\\\"trap\\\"\",\"a:stationId\":\"no\",\"songTitle\" : \"\",\"allowSkip\":false}")
+        let .Ok(record) = read_track(src) else {
+            assert false
+            return
+        }
+        assert record.present == 257
+        assert record.song_title.offset > 0
+        assert record.song_title.length == 0
+        assert record.station_id.offset == 0
+        assert record.allow_skip == 0
+    }
+}

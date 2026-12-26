@@ -1,0 +1,79 @@
+namespace melodica
+
+@export("melodica_version")
+pub fn version() -> u32 { 0x000400 }
+
+priv fn matches(src: Input, pos: u64, word: [u8]) -> bool needs { std.Unsafe } {
+    if word.len() > src.len - pos || !boundary(src, pos + word.len()) { return false }
+    for i in 0..word.len() {
+        if src.data.read_at(pos + i) != word[i] { return false }
+    }
+    true
+}
+
+priv fn bool_at(src: Input, pos: u64) -> Result<i32, i32> needs { std.Unsafe } {
+    if matches(src, pos, b"true") { return .Ok(1) }
+    if matches(src, pos, b"false") { return .Ok(0) }
+    .Err(INVALID_JSON)
+}
+
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn u64_at(src: Input, pos: u64) -> Result<u64, i32> needs { std.Unsafe } {
+    if pos >= src.len || !digit(src.data.read_at(pos)) { return .Err(INVALID_JSON) }
+    if src.data.read_at(pos) == '0' && pos + 1 < src.len && digit(src.data.read_at(pos + 1)) {
+        return .Err(INVALID_JSON)
+    }
+    let value: u64 = 0
+    let i = pos
+    while i < src.len {
+        let c = src.data.read_at(i)
+        if !digit(c) { break }
+        let d = (c - '0').to_u64()
+        if value > 1844674407370955161 || (value == 1844674407370955161 && d > 5) {
+            return .Err(OVERFLOW)
+        }
+        value = value * 10 + d
+        i += 1
+    }
+    if !boundary(src, i) { return .Err(INVALID_JSON) }
+    .Ok(value)
+}
+
+priv fn store<T: Copy>(dst: std.ffi.MutPtr<T>, result: Result<T, i32>) -> i32 needs { std.Unsafe } {
+    match result {
+        .Ok(value) => {
+            dst.write(value)
+            OK
+        }
+        .Err(status) => status
+    }
+}
+
+@export("melodica_find_bool")
+pub fn find_bool(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                 key: Option<std.ffi.Ptr<u8>>, key_len: std.ffi.CSize,
+                 value: Option<std.ffi.MutPtr<i32>>) -> i32 {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(name) = key else { return BAD_ARGUMENT }
+    let .Some(dst) = value else { return BAD_ARGUMENT }
+    let src = Input { data, len: json_len.to_u64() }
+    provide { std.Unsafe, Memory } {
+        let .Some(pos) = locate(src, Input { data: name, len: key_len.to_u64() }) else { return NOT_FOUND }
+        store(dst, bool_at(src, pos))
+    }
+}
+
+@export("melodica_find_u64")
+pub fn find_u64(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                key: Option<std.ffi.Ptr<u8>>, key_len: std.ffi.CSize,
+                value: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(name) = key else { return BAD_ARGUMENT }
+    let .Some(dst) = value else { return BAD_ARGUMENT }
+    let src = Input { data, len: json_len.to_u64() }
+    provide { std.Unsafe, Memory } {
+        let .Some(pos) = locate(src, Input { data: name, len: key_len.to_u64() }) else { return NOT_FOUND }
+        store(dst, u64_at(src, pos))
+    }
+}

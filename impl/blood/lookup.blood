@@ -1,0 +1,151 @@
+namespace melodica
+
+priv const OK: i32 = 0
+priv const NOT_FOUND: i32 = 1
+priv const INVALID_JSON: i32 = 2
+priv const NO_SPACE: i32 = 3
+priv const BAD_ARGUMENT: i32 = 4
+priv const OVERFLOW: i32 = 5
+
+// The C ABI admits NULL even for empty inputs. Unwrap pointers at the
+// boundary, then use explicit half-open byte ranges throughout the parser.
+@derive(Copy)
+priv struct Input {
+    data: std.ffi.Ptr<u8>
+    len: u64
+    base: u64 = 0
+}
+
+@repr(C) @derive(Copy, Default)
+pub struct Slice {
+    offset: u64
+    length: u64
+}
+
+pub extern service Memory {
+    fn search(p: std.ffi.Ptr<u8>, byte: i32, n: std.ffi.CSize) -> Option<std.ffi.Ptr<u8>> = "memchr"
+    fn compare(a: std.ffi.Ptr<u8>, b: std.ffi.Ptr<u8>, n: std.ffi.CSize) -> i32 = "memcmp"
+    fn literal(a: std.ffi.Ptr<u8>, @ptr b: [u8], n: std.ffi.CSize) -> i32 = "memcmp"
+}
+
+priv fn whitespace(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+priv fn skip_ws(src: Input, start: u64) -> u64 needs { std.Unsafe } {
+    let i = start
+    while i < src.len && whitespace(src.data.read_at(i)) { i += 1 }
+    i
+}
+
+priv fn boundary(src: Input, i: u64) -> bool needs { std.Unsafe } {
+    if i >= src.len { return true }
+    let c = src.data.read_at(i)
+    whitespace(c) || c == ',' || c == ']' || c == '}'
+}
+
+priv fn escaped(src: Input, quote: u64) -> bool needs { std.Unsafe } {
+    let i = quote
+    while i > 0 && src.data.read_at(i - 1) == '\\' { i -= 1 }
+    (quote - i) % 2 != 0
+}
+
+// Probe a capital in camelCase keys when possible. These occur much less
+// often in JSON than quotes or lower-case initials. Check both delimiters
+// and the complete key before accepting a hit, including for the empty key.
+priv fn locate(src: Input, key: Input) -> Option<u64> needs { std.Unsafe, Memory } {
+    if src.len < 2 || key.len > src.len - 2 { return .None }
+    let delta: u64 = 0
+    let needle: u8 = '"'
+    for k in 0..key.len {
+        let c = key.data.read_at(k)
+        let capital = c >= 'A' && c <= 'Z'
+        if k == 0 || capital {
+            delta = k + 1
+            needle = c
+            if capital { break }
+        }
+    }
+    let limit = src.len - key.len - 1
+    let i: u64 = 0
+    while i < limit {
+        let .Some(hit) = Memory.search(src.data.add(i + delta), needle.to_i32(),
+                                      std.ffi.CSize.from_u64(limit - i)) else { break }
+        let quote = hit.raw() - src.data.raw() - delta
+        i = quote + 1
+        if src.data.read_at(quote) != '"' || src.data.read_at(i + key.len) != '"' { continue }
+        if escaped(src, quote) { continue }
+        if Memory.compare(src.data.add(i), key.data, std.ffi.CSize.from_u64(key.len)) != 0 { continue }
+        let colon = skip_ws(src, i + key.len + 1)
+        if colon < src.len && src.data.read_at(colon) == ':' {
+            return .Some(skip_ws(src, colon + 1))
+        }
+    }
+    .None
+}
+
+priv fn hex(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')
+}
+
+// Return the closing quote. Keep escapes in the caller's original buffer.
+priv fn string_end(src: Input, start: u64) -> Option<u64> needs { std.Unsafe } {
+    let i = start
+    while i < src.len {
+        let c = src.data.read_at(i)
+        if c == '"' { return .Some(i) }
+        if c < 32 { return .None }
+        i += 1
+        if c != '\\' { continue }
+        if i == src.len { return .None }
+        let escape = src.data.read_at(i)
+        i += 1
+        if escape == 'u' {
+            if src.len - i < 4 { return .None }
+            for j in 0..4 {
+                if !hex(src.data.read_at(i + j)) { return .None }
+            }
+            i += 4
+        } else if escape != '"' && escape != '\\' && escape != '/' &&
+                  escape != 'b' && escape != 'f' && escape != 'n' &&
+                  escape != 'r' && escape != 't' {
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn string_at(src: Input, pos: u64) -> Option<Slice> needs { std.Unsafe } {
+    if pos >= src.len || src.data.read_at(pos) != '"' { return .None }
+    let offset = pos + 1
+    let end = string_end(src, offset)?
+    if !boundary(src, end + 1) { return .None }
+    .Some(Slice { offset: src.base + offset, length: end - offset })
+}
+
+pub fn lookup_string(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                     key: Option<std.ffi.Ptr<u8>>, key_len: std.ffi.CSize,
+                     value_offset: Option<std.ffi.MutPtr<u64>>,
+                     value_len: Option<std.ffi.MutPtr<u64>>) -> i32
+    needs { std.Unsafe, Memory } {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(name) = key else { return BAD_ARGUMENT }
+    let .Some(offset) = value_offset else { return BAD_ARGUMENT }
+    let .Some(length) = value_len else { return BAD_ARGUMENT }
+    let src = Input { data, len: json_len.to_u64() }
+    let .Some(pos) = locate(src, Input { data: name, len: key_len.to_u64() }) else { return NOT_FOUND }
+    let .Some(s) = string_at(src, pos) else { return INVALID_JSON }
+    offset.write(s.offset)
+    length.write(s.length)
+    OK
+}
+
+@export("melodica_find_string")
+pub fn find_string(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                   key: Option<std.ffi.Ptr<u8>>, key_len: std.ffi.CSize,
+                   value_offset: Option<std.ffi.MutPtr<u64>>,
+                   value_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    provide { std.Unsafe, Memory } {
+        lookup_string(json, json_len, key, key_len, value_offset, value_len)
+    }
+}

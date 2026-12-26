@@ -1,0 +1,68 @@
+namespace melodica
+
+// Scan over complete strings so escaped quotes and braces in text do not
+// affect nesting. The subrange carries its absolute offset into string_at.
+priv fn next_object(src: Input, key: std.ffi.CStr, cursor: std.ffi.MutPtr<u64>) -> Result<Input, i32>
+    needs { std.Unsafe, Memory } {
+    let i = cursor.read()
+    if i == 0 {
+        let .Some(array) = field(src, key) else { return .Err(NOT_FOUND) }
+        if array >= src.len || src.data.read_at(array) != '[' { return .Err(INVALID_JSON) }
+        i = array + 1
+        cursor.write(i)
+    }
+    i = skip_ws(src, i)
+    if i >= src.len { return .Err(INVALID_JSON) }
+    if src.data.read_at(i) == ']' { return .Err(NOT_FOUND) }
+    if src.data.read_at(i) == ',' { i = skip_ws(src, i + 1) }
+    if i >= src.len || src.data.read_at(i) != '{' { return .Err(INVALID_JSON) }
+
+    let start = i
+    let depth: u64 = 1
+    i += 1
+    while i < src.len {
+        let c = src.data.read_at(i)
+        i += 1
+        if c == '"' {
+            let .Some(end) = string_end(src, i) else { return .Err(INVALID_JSON) }
+            i = end + 1
+        } else if c == '{' {
+            depth += 1
+        } else if c == '}' {
+            depth -= 1
+            if depth == 0 {
+                cursor.write(i)
+                return .Ok(Input { data: src.data.add(start), len: i - start, base: start })
+            }
+        }
+    }
+    .Err(INVALID_JSON)
+}
+
+@export("melodica_track_next")
+pub fn track_next(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                  cursor: Option<std.ffi.MutPtr<u64>>, track: Option<std.ffi.MutPtr<Track>>) -> i32 {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(pos) = cursor else { return BAD_ARGUMENT }
+    let .Some(dst) = track else { return BAD_ARGUMENT }
+    provide { std.Unsafe, Memory } {
+        match next_object(Input { data, len: json_len.to_u64() }, c"tracks", pos) {
+            .Ok(src) => store(dst, read_track(src))
+            .Err(status) => status
+        }
+    }
+}
+
+@export("melodica_station_next")
+pub fn station_next(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                    cursor: Option<std.ffi.MutPtr<u64>>, station: Option<std.ffi.MutPtr<Station>>) -> i32 {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(pos) = cursor else { return BAD_ARGUMENT }
+    let .Some(dst) = station else { return BAD_ARGUMENT }
+    provide { std.Unsafe, Memory } {
+        match next_object(Input { data, len: json_len.to_u64() }, c"stations", pos) {
+            .Ok(src) => store(dst, read_station(src))
+            .Err(status) => status
+        }
+    }
+}

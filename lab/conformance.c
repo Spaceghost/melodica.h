@@ -40,6 +40,20 @@ int main(void) {
         CHECK(lab_find_string(good, sizeof good - 1, "x", 1, &off, &len) == LAB_OK);
         CHECK(eq(good, off, len, "ok\\u263a"));
     }
+    {
+        const char nested[] = "{\"sameKeySuffix\":\"trap\",\"item\":{\"sameKey\" \t:\n\"a\\\"b\"}}";
+        CHECK(lab_find_string(nested, sizeof nested - 1, "sameKey-extra", 7, &off, &len) == LAB_OK);
+        CHECK(eq(nested, off, len, "a\\\"b"));
+        CHECK(lab_find_string(nested, 2, "sameKey", 7, &off, &len) == LAB_NOT_FOUND);
+    }
+    {
+        const char empty[] = "{\"\":\"\"}";
+        CHECK(lab_find_string(empty, sizeof empty - 1, "", 0, &off, &len) == LAB_OK);
+        CHECK(off == 5 && len == 0);
+    }
+    CHECK(lab_find_string(json, sizeof json - 1, NULL, 0, &off, &len) == LAB_BAD_ARGUMENT);
+    CHECK(lab_find_string(json, sizeof json - 1, "x", 1, NULL, &len) == LAB_BAD_ARGUMENT);
+    CHECK(lab_find_string(json, sizeof json - 1, "x", 1, &off, NULL) == LAB_BAD_ARGUMENT);
     CHECK(lab_find_string(NULL, 0, "x", 1, &off, &len) == LAB_BAD_ARGUMENT);
     puts("ok");
     return 0;

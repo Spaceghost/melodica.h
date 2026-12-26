@@ -7,7 +7,7 @@ NELUA=${NELUA:-$(./tools/bootstrap-nelua.sh)}
 OUT=build/language-bakeoff
 mkdir -p "$OUT"
 
-# Permanent core league: C99, Nelua, Zig native/C, and Odin native.
+# Permanent core league: C99, Nelua, Zig native/C, Odin and Blood native.
 # Active challengers stay only while they have a credible path to competing.
 
 "$ZIG" cc -std=c99 -O3 -DNDEBUG -Wall -Wextra -Werror -pedantic -Ilab \
@@ -29,6 +29,7 @@ test -f "$ZIG_LIB_DIR/zig.h"
   -femit-bin="$OUT/zig-native.o"
 
 odin build lab/odin -build-mode:lib -no-entry-point -o:speed -out:"$OUT/odin.a"
+./tools/build-blood.sh lab
 
 # Nim C backend. Keep its startup/runtime cost visible.
 mkdir -p "$OUT/nimcache"
@@ -40,7 +41,7 @@ nim c --app:staticLib --noMain:on --mm:arc -d:danger --passC:-std=c99 \
 # the Scheme library once and then every timed call goes through the shared ABI.
 GAMBIT_H=$(dpkg -L libgambit4-dev | grep '/gambit\.h$' | head -n1)
 GAMBIT_INC=$(dirname "$GAMBIT_H")
-GAMBIT_SO=$(ldconfig -p | awk '/libgambit\.so/{print $NF; exit}')
+GAMBIT_SO=$(ldconfig -p | awk '/libgambit\.so/ && !so {so=$NF} END {print so}')
 test -n "$GAMBIT_H"
 test -n "$GAMBIT_SO"
 GAMBIT_SO=$(readlink -f "$GAMBIT_SO")
@@ -56,7 +57,7 @@ gsc -o "$OUT/gambitlink.c" -link "$OUT/gambit.c"
 # Ask the compiled linker object what symbol Gambit actually exported instead
 # of encoding a version-dependent gsc naming convention in this harness.
 GAMBIT_LINKER=$(nm --defined-only "$OUT/gambitlink.o" | \
-  awk '$3 ~ /^___LNK_.*__$/ {print $3; exit}')
+  awk '$2 == "T" && $3 ~ /^___LNK_/ {print $3; exit}')
 if [[ -z "$GAMBIT_LINKER" ]]; then
   echo "Gambit linker object did not expose the expected library linker; symbols:" >&2
   nm --defined-only "$OUT/gambitlink.o" >&2
@@ -68,7 +69,7 @@ echo "Gambit library linker: $GAMBIT_LINKER"
   -DSCHEME_LIBRARY_LINKER="$GAMBIT_LINKER" -Ilab -I"$GAMBIT_INC" \
   -c lab/gambit/shim.c -o "$OUT/gambit-shim.o"
 
-names=(c nelua zig-c zig-native odin nim gambit)
+names=(c nelua zig-c zig-native odin blood nim gambit)
 for name in "${names[@]}"; do
   extra_libs=()
   case "$name" in
@@ -77,6 +78,7 @@ for name in "${names[@]}"; do
     zig-c)      inputs=("$OUT/zig-c.o") ;;
     zig-native) inputs=("$OUT/zig-native.o") ;;
     odin)       inputs=("$OUT/odin.a") ;;
+    blood)      inputs=(build/blood/lab.a) ;;
     nim)        inputs=("$OUT/nim-init.o" "$OUT/libnimlab.a") ;;
     gambit)
       inputs=("$OUT/gambit-shim.o" "$OUT/gambit.o" "$OUT/gambitlink.o")
@@ -109,7 +111,7 @@ for name in "${names[@]}"; do
   sample=1200000
   case "$name" in
     c)
-      backend=c99
+      backend="c99"
       linked_bytes=$(wc -c < "$OUT/c.o" | tr -d ' ')
       emitted_c_bytes=$(wc -c < lab/c/find_string.c | tr -d ' ')
       direct=yes
@@ -135,6 +137,12 @@ for name in "${names[@]}"; do
     odin)
       backend=native
       linked_bytes=$(wc -c < "$OUT/odin.a" | tr -d ' ')
+      emitted_c_bytes=0
+      direct=no
+      ;;
+    blood)
+      backend=native
+      linked_bytes=$(wc -c < build/blood/lab.a | tr -d ' ')
       emitted_c_bytes=0
       direct=no
       ;;

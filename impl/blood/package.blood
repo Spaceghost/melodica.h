@@ -1,0 +1,4 @@
+Package {
+    name: "melodica"
+    ffi: Ffi { symbols: ["melodica_*", "memchr", "memcmp"] }
+}

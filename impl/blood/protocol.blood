@@ -1,0 +1,222 @@
+namespace melodica
+
+// A failed write preserves the prefix already emitted. Fixed fragments must
+// fit as a unit, while numbers and escaped input stream one byte at a time.
+priv struct Writer {
+    data: std.ffi.MutPtr<u8>
+    cap: u64
+    written: std.ffi.MutPtr<u64>
+    pos: u64 = 0
+}
+
+priv fn writer(output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+               output_len: Option<std.ffi.MutPtr<u64>>) -> Option<Writer> {
+    let data = output?
+    let written = output_len?
+    .Some(Writer { data, cap: cap.to_u64(), written })
+}
+
+priv fn Writer.finish(w: Writer, ok: bool) -> i32 needs { std.Unsafe } {
+    w.written.write(w.pos)
+    if ok { OK } else { NO_SPACE }
+}
+
+priv fn Writer.byte(mut w: Writer, c: u8) -> bool needs { std.Unsafe } {
+    if w.pos == w.cap { return false }
+    w.data.write_at(w.pos, c)
+    w.pos += 1
+    true
+}
+
+priv fn Writer.text(mut w: Writer, bytes: [u8]) -> bool needs { std.Unsafe } {
+    if bytes.len() > w.cap - w.pos { return false }
+    for c in bytes {
+        w.data.write_at(w.pos, c)
+        w.pos += 1
+    }
+    true
+}
+
+priv fn Writer.number(mut w: Writer, value: u32) -> bool needs { std.Unsafe } {
+    let divisor: u32 = 1
+    while value / divisor >= 10 { divisor *= 10 }
+    while divisor > 0 {
+        if !w.byte('0' + ((value / divisor) % 10).to_u8()) { return false }
+        divisor /= 10
+    }
+    true
+}
+
+priv fn Writer.boolean(mut w: Writer, value: i32) -> bool needs { std.Unsafe } {
+    if value != 0 { w.text(b"true") } else { w.text(b"false") }
+}
+
+priv fn Writer.escape(mut w: Writer, data: std.ffi.Ptr<u8>, len: std.ffi.CSize) -> bool
+    needs { std.Unsafe } {
+    let digits = b"0123456789abcdef"
+    for i in 0..len.to_u64() {
+        let c = data.read_at(i)
+        let ok = match c {
+            '"' | '\\' => w.byte('\\') && w.byte(c)
+            8 => w.text(b"\\b")
+            12 => w.text(b"\\f")
+            '\n' => w.text(b"\\n")
+            '\r' => w.text(b"\\r")
+            '\t' => w.text(b"\\t")
+            _ if c < 32 => w.text(b"\\u00") && w.byte(digits[(c / 16).to_u64()]) &&
+                           w.byte(digits[(c % 16).to_u64()])
+            _ => w.byte(c)
+        }
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn Writer.page(mut w: Writer, page_size: u32, start_index: u32) -> bool needs { std.Unsafe } {
+    w.text(b"{\"pageSize\":") && w.number(page_size) &&
+    w.text(b",\"startIndex\":") && w.number(start_index)
+}
+
+@export("melodica_json_escape")
+pub fn json_escape(input: Option<std.ffi.Ptr<u8>>, input_len: std.ffi.CSize,
+                   output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                   output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(data) = input else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.escape(data, input_len)
+        w.finish(ok)
+    }
+}
+
+@export("melodica_login_body")
+pub fn login_body(username: Option<std.ffi.Ptr<u8>>, username_len: std.ffi.CSize,
+                  password: Option<std.ffi.Ptr<u8>>, password_len: std.ffi.CSize,
+                  output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                  output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(user) = username else { return BAD_ARGUMENT }
+    let .Some(pass) = password else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.text(b"{\"username\":\"") && w.escape(user, username_len) &&
+                 w.text(b"\",\"password\":\"") && w.escape(pass, password_len) && w.text(b"\"}")
+        w.finish(ok)
+    }
+}
+
+@export("melodica_stations_body")
+pub fn stations_body(page_size: u32, start_index: u32,
+                     output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                     output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.page(page_size, start_index) && w.byte('}')
+        w.finish(ok)
+    }
+}
+
+@export("melodica_playlist_body")
+pub fn playlist_body(station_id: Option<std.ffi.Ptr<u8>>, station_id_len: std.ffi.CSize,
+                     station_start: i32, audio_format: Option<std.ffi.Ptr<u8>>, audio_format_len: std.ffi.CSize,
+                     output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                     output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(id) = station_id else { return BAD_ARGUMENT }
+    let .Some(format) = audio_format else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.text(b"{\"stationId\":\"") && w.escape(id, station_id_len) &&
+                 w.text(b"\",\"isStationStart\":") && w.boolean(station_start) &&
+                 w.text(b",\"fragmentRequestReason\":\"Normal\",\"audioFormat\":\"") &&
+                 w.escape(format, audio_format_len) && w.text(b"\"}")
+        w.finish(ok)
+    }
+}
+
+@export("melodica_feedback_body")
+pub fn feedback_body(track_token: Option<std.ffi.Ptr<u8>>, track_token_len: std.ffi.CSize,
+                     positive: i32, output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                     output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(token) = track_token else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.text(b"{\"trackToken\":\"") && w.escape(token, track_token_len) &&
+                 w.text(b"\",\"isPositive\":") && w.boolean(positive) && w.byte('}')
+        w.finish(ok)
+    }
+}
+
+priv fn token_body(track_token: Option<std.ffi.Ptr<u8>>, track_token_len: std.ffi.CSize,
+                   output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                   output_len: Option<std.ffi.MutPtr<u64>>) -> i32 needs { std.Unsafe } {
+    let .Some(token) = track_token else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    let ok = w.text(b"{\"trackToken\":\"") && w.escape(token, track_token_len) && w.text(b"\"}")
+    w.finish(ok)
+}
+
+@export("melodica_tired_body")
+pub fn tired_body(track_token: Option<std.ffi.Ptr<u8>>, track_token_len: std.ffi.CSize,
+                  output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                  output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    provide { std.Unsafe } { token_body(track_token, track_token_len, output, cap, output_len) }
+}
+
+@export("melodica_track_started_body")
+pub fn track_started_body(track_token: Option<std.ffi.Ptr<u8>>, track_token_len: std.ffi.CSize,
+                          output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                          output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    provide { std.Unsafe } { token_body(track_token, track_token_len, output, cap, output_len) }
+}
+
+@export("melodica_narrative_body")
+pub fn narrative_body(station_id: Option<std.ffi.Ptr<u8>>, station_id_len: std.ffi.CSize,
+                      music_id: Option<std.ffi.Ptr<u8>>, music_id_len: std.ffi.CSize,
+                      output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                      output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(station) = station_id else { return BAD_ARGUMENT }
+    let .Some(music) = music_id else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.text(b"{\"musicId\":\"") && w.escape(music, music_id_len) &&
+                 w.text(b"\",\"stationId\":\"") && w.escape(station, station_id_len) && w.text(b"\"}")
+        w.finish(ok)
+    }
+}
+
+@export("melodica_playback_paused_body")
+pub fn playback_paused_body(sync: i32, output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                            output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.text(b"{\"sync\":") && w.boolean(sync) && w.byte('}')
+        w.finish(ok)
+    }
+}
+
+@export("melodica_station_details_body")
+pub fn station_details_body(station_id: Option<std.ffi.Ptr<u8>>, station_id_len: std.ffi.CSize,
+                            current: i32, output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                            output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(id) = station_id else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.text(b"{\"stationId\":\"") && w.escape(id, station_id_len) &&
+                 w.text(b"\",\"isCurrentStation\":") && w.boolean(current) && w.byte('}')
+        w.finish(ok)
+    }
+}
+
+@export("melodica_station_feedback_body")
+pub fn station_feedback_body(station_id: Option<std.ffi.Ptr<u8>>, station_id_len: std.ffi.CSize,
+                             page_size: u32, start_index: u32, positive: i32,
+                             output: Option<std.ffi.MutPtr<u8>>, cap: std.ffi.CSize,
+                             output_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    let .Some(id) = station_id else { return BAD_ARGUMENT }
+    let .Some(w) = writer(output, cap, output_len) else { return BAD_ARGUMENT }
+    provide { std.Unsafe } {
+        let ok = w.page(page_size, start_index) && w.text(b",\"stationId\":\"") &&
+                 w.escape(id, station_id_len) && w.text(b"\",\"positive\":") &&
+                 w.boolean(positive) && w.byte('}')
+        w.finish(ok)
+    }
+}

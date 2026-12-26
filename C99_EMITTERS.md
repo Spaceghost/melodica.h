@@ -9,6 +9,7 @@
 - Zig native
 - Zig -> C
 - Odin native
+- Blood native
 
 ## Active challengers
 
@@ -33,4 +34,4 @@ A backend that is merely interesting but obviously noncompetitive is removed. CH
 
 Winning the league is not sufficient to ship. `dist/melodica.h` must remain dependency-free C99 with a small stable ABI, no mandatory language runtime, an allocation-free hot protocol path, warning-clean output, sanitizer/conformance gates, and competitive speed and size.
 
-Native Odin or native Zig may win the implementation league; when they do, their algorithm becomes the target the C99 release candidates must catch.
+Native Odin, Zig, and Blood may win the implementation league. Their algorithms set targets for the C99 release candidates.

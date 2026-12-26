@@ -1,0 +1,11 @@
+namespace lab
+
+@export("lab_find_string")
+pub fn find_string(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                   key: Option<std.ffi.Ptr<u8>>, key_len: std.ffi.CSize,
+                   value_offset: Option<std.ffi.MutPtr<u64>>,
+                   value_len: Option<std.ffi.MutPtr<u64>>) -> i32 {
+    provide { std.Unsafe, melodica.Memory } {
+        melodica.lookup_string(json, json_len, key, key_len, value_offset, value_len)
+    }
+}

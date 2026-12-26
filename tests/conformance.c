@@ -6,7 +6,9 @@
 #ifndef MELODICA_HEADER
 #define MELODICA_HEADER "dist/melodica.h"
 #endif
+#ifndef MELODICA_EXTERNAL_IMPLEMENTATION
 #define MELODICA_IMPLEMENTATION
+#endif
 #include MELODICA_HEADER
 
 #define CHECK(x) do { \
@@ -175,6 +177,25 @@ int main(void) {
   }
 
   {
+    const char json[] =
+      "{\"tracks\" : [ {\"meta\":{\"braces\":\"}\\\"{\"},"
+      "\"songTitle\":\"\",\"trackLength\":0,\"allowSkip\":false},"
+      " {\"songTitle\":\"next\"} ]}";
+    size_t cursor = 0;
+    melodica_track_view track;
+    CHECK(melodica_track_next(json, sizeof json - 1, &cursor, &track) == MELODICA_OK);
+    CHECK(track.present == (MELODICA_TRACK_SONG_TITLE | MELODICA_TRACK_LENGTH | MELODICA_TRACK_ALLOW_SKIP));
+    CHECK(track.song_title.length == 0 && track.track_length == 0 && track.allow_skip == 0);
+    CHECK(track.song_title.offset == (size_t)(strstr(json, "\"\",") - json) + 1);
+    CHECK(melodica_track_next(json, sizeof json - 1, &cursor, &track) == MELODICA_OK);
+    CHECK(track.present == MELODICA_TRACK_SONG_TITLE);
+    CHECK(slice_eq(json, track.song_title, "next"));
+    CHECK(melodica_track_next(json, sizeof json - 1, &cursor, &track) == MELODICA_NOT_FOUND);
+    cursor = SIZE_MAX;
+    CHECK(melodica_track_next(json, sizeof json - 1, &cursor, &track) == MELODICA_INVALID_JSON);
+  }
+
+  {
     const char empty_tracks[] = "{\"tracks\":[]}";
     const char no_tracks[] = "{\"stations\":[]}";
     melodica_track_view track;
@@ -281,6 +302,28 @@ int main(void) {
     CHECK(written <= sizeof tiny);
   }
 
+  {
+    const char raw[] = {0, '\b', '\f', '\n', '\r', '\t', 31, '"', '\\', (char)0xff};
+    const char escaped[] = "\\u0000\\b\\f\\n\\r\\t\\u001f\\\"\\\\\xff";
+    const size_t needed = sizeof escaped - 1;
+    for (size_t cap = 0; cap <= needed; ++cap) {
+      memset(out, '!', sizeof out);
+      written = SIZE_MAX;
+      CHECK(melodica_json_escape(raw, sizeof raw, out, cap, &written) ==
+            (cap == needed ? MELODICA_OK : MELODICA_NO_SPACE));
+      CHECK(written <= cap && memcmp(out, escaped, written) == 0);
+      CHECK(out[written] == '!' && out[cap] == '!');
+    }
+    CHECK(written == needed);
+    CHECK(melodica_stations_body(UINT32_MAX, 0, out, sizeof out, &written) == MELODICA_OK);
+    CHECK(bytes_eq(out, written, "{\"pageSize\":4294967295,\"startIndex\":0}"));
+  }
+
+  CHECK(melodica_find_string("{}", 2, NULL, 0, &off, &len) == MELODICA_BAD_ARGUMENT);
+  CHECK(melodica_find_bool("{}", 2, "x", 1, NULL) == MELODICA_BAD_ARGUMENT);
+  CHECK(melodica_find_u64("{}", 2, "x", 1, NULL) == MELODICA_BAD_ARGUMENT);
+  CHECK(melodica_login_body("", 0, "", 0, NULL, 0, &written) == MELODICA_BAD_ARGUMENT);
+  CHECK(melodica_stations_body(1, 0, out, sizeof out, NULL) == MELODICA_BAD_ARGUMENT);
   CHECK(melodica_parse_track(NULL, 0, (melodica_track_view *)out) == MELODICA_BAD_ARGUMENT);
   CHECK(melodica_parse_station(NULL, 0, (melodica_station_view *)out) == MELODICA_BAD_ARGUMENT);
   CHECK(melodica_parse_login(NULL, 0, (melodica_login_view *)out) == MELODICA_BAD_ARGUMENT);

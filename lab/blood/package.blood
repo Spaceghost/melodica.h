@@ -1,0 +1,5 @@
+Package {
+    name: "lab"
+    deps: [Dep { name: "melodica", allow_ffi: true }]
+    ffi: Ffi { symbols: ["lab_find_string"] }
+}

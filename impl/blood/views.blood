@@ -1,0 +1,165 @@
+namespace melodica
+
+// Field order and presence bits follow include/melodica.h.head. The native
+// targets use 64-bit size_t for both slice members and collection cursors.
+// MutPtr.write requires Copy for the complete records written to C.
+@repr(C) @derive(Copy, Default)
+pub struct Track {
+    present: u32
+    song_title: Slice
+    artist_name: Slice
+    album_title: Slice
+    track_token: Slice
+    station_id: Slice
+    audio_url: Slice
+    audio_encoding: Slice
+    track_length: u64
+    allow_skip: i32
+}
+
+@repr(C) @derive(Copy, Default)
+pub struct Station {
+    present: u32
+    station_id: Slice
+    pandora_id: Slice
+    art_id: Slice
+    name: Slice
+    creator_webname: Slice
+}
+
+@repr(C) @derive(Copy, Default)
+pub struct Login {
+    present: u32
+    auth_token: Slice
+    username: Slice
+    web_name: Slice
+    user_id: Slice
+}
+
+priv fn field(src: Input, key: std.ffi.CStr) -> Option<u64> needs { std.Unsafe, Memory } {
+    locate(src, Input { data: std.ffi.Ptr.from_raw<u8>(key.as_ptr()), len: key.len() })
+}
+
+priv fn capture(src: Input, key: std.ffi.CStr, flag: u32, mut present: u32) -> Result<Slice, i32>
+    needs { std.Unsafe, Memory } {
+    let .Some(pos) = field(src, key) else { return .Ok(Slice.default()) }
+    let .Some(value) = string_at(src, pos) else { return .Err(INVALID_JSON) }
+    present |= flag
+    .Ok(value)
+}
+
+// A whole track has nine independent fields. Walk colons once, narrow
+// candidates by the final key byte and verify the entire quoted name.
+@inline(always)
+priv fn key_ends_at(src: Input, end: u64, key: [u8]) -> bool needs { std.Unsafe, Memory } {
+    if key.len() >= end { return false }
+    let start = end - key.len()
+    if src.data.read_at(start - 1) != '"' { return false }
+    Memory.literal(src.data.add(start), key, std.ffi.CSize.from_u64(key.len())) == 0 &&
+        !escaped(src, start - 1)
+}
+
+@inline(always)
+priv fn track_flag(src: Input, colon: u64) -> u32 needs { std.Unsafe, Memory } {
+    let i = colon
+    while i > 0 && whitespace(src.data.read_at(i - 1)) { i -= 1 }
+    if i < 2 || src.data.read_at(i - 1) != '"' { return 0 }
+    let end = i - 1
+    match src.data.read_at(end - 1) {
+        'e' => {
+            if key_ends_at(src, end, b"songTitle") { return 1 }
+            if key_ends_at(src, end, b"artistName") { return 2 }
+            if key_ends_at(src, end, b"albumTitle") { return 4 }
+        }
+        'n' => { if key_ends_at(src, end, b"trackToken") { return 8 } }
+        'd' => { if key_ends_at(src, end, b"stationId") { return 16 } }
+        'L' => { if key_ends_at(src, end, b"audioURL") { return 32 } }
+        'g' => { if key_ends_at(src, end, b"audioEncoding") { return 64 } }
+        'h' => { if key_ends_at(src, end, b"trackLength") { return 128 } }
+        'p' => { if key_ends_at(src, end, b"allowSkip") { return 256 } }
+        _ => {}
+    }
+    0
+}
+
+priv fn read_track(src: Input) -> Result<Track, i32> needs { std.Unsafe, Memory } {
+    let t = Track.default()
+    let i: u64 = 0
+    while i < src.len && t.present != 511 {
+        let .Some(hit) = Memory.search(src.data.add(i), ':', std.ffi.CSize.from_u64(src.len - i)) else { break }
+        let colon = hit.raw() - src.data.raw()
+        i = colon + 1
+        let flag = track_flag(src, colon)
+        if flag == 0 || (t.present & flag) != 0 { continue }
+        let pos = skip_ws(src, i)
+        if flag == 128 {
+            t.track_length = u64_at(src, pos)?
+        } else if flag == 256 {
+            t.allow_skip = bool_at(src, pos)?
+        } else {
+            let .Some(value) = string_at(src, pos) else { return .Err(INVALID_JSON) }
+            match flag {
+                1 => { t.song_title = value }
+                2 => { t.artist_name = value }
+                4 => { t.album_title = value }
+                8 => { t.track_token = value }
+                16 => { t.station_id = value }
+                32 => { t.audio_url = value }
+                64 => { t.audio_encoding = value }
+                _ => { return .Err(INVALID_JSON) }
+            }
+            i = pos + value.length + 2
+        }
+        t.present |= flag
+    }
+    .Ok(t)
+}
+
+priv fn read_station(src: Input) -> Result<Station, i32> needs { std.Unsafe, Memory } {
+    let s = Station.default()
+    s.station_id = capture(src, c"stationId", 1, mut s.present)?
+    s.pandora_id = capture(src, c"pandoraId", 2, mut s.present)?
+    s.art_id = capture(src, c"artId", 4, mut s.present)?
+    s.name = capture(src, c"name", 8, mut s.present)?
+    s.creator_webname = capture(src, c"creatorWebname", 16, mut s.present)?
+    .Ok(s)
+}
+
+priv fn read_login(src: Input) -> Result<Login, i32> needs { std.Unsafe, Memory } {
+    let login = Login.default()
+    login.auth_token = capture(src, c"authToken", 1, mut login.present)?
+    login.username = capture(src, c"username", 2, mut login.present)?
+    login.web_name = capture(src, c"webName", 4, mut login.present)?
+    login.user_id = capture(src, c"userId", 8, mut login.present)?
+    .Ok(login)
+}
+
+@export("melodica_parse_track")
+pub fn parse_track(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                   track: Option<std.ffi.MutPtr<Track>>) -> i32 {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(dst) = track else { return BAD_ARGUMENT }
+    provide { std.Unsafe, Memory } {
+        store(dst, read_track(Input { data, len: json_len.to_u64() }))
+    }
+}
+
+@export("melodica_parse_station")
+pub fn parse_station(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                     station: Option<std.ffi.MutPtr<Station>>) -> i32 {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(dst) = station else { return BAD_ARGUMENT }
+    provide { std.Unsafe, Memory } {
+        store(dst, read_station(Input { data, len: json_len.to_u64() }))
+    }
+}
+
+@export("melodica_parse_login")
+pub fn parse_login(json: Option<std.ffi.Ptr<u8>>, json_len: std.ffi.CSize,
+                   login: Option<std.ffi.MutPtr<Login>>) -> i32 {
+    let .Some(data) = json else { return BAD_ARGUMENT }
+    let .Some(dst) = login else { return BAD_ARGUMENT }
+    provide { std.Unsafe, Memory } {
+        store(dst, read_login(Input { data, len: json_len.to_u64() }))
+    }
+}

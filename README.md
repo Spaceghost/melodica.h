@@ -18,6 +18,7 @@ Permanent first-class competitors behind the same hot-path ABI:
 - Zig native
 - Zig -> C
 - Odin through the official native compiler
+- [Blood](https://github.com/anomalyco/blood) native
 
 Tracked Odin compiler implementation:
 
@@ -32,7 +33,7 @@ Active challengers:
 
 A compiler does not stay merely because it can emit C. New backends get one serious common-ABI baseline and remain only if they are plausibly competitive on speed/size or expose an optimization we can realistically port.
 
-A native Zig or Odin win is useful even though the released artifact remains C99: it becomes the algorithm/codegen target the shippable C99 implementations must catch.
+Native winners set performance targets for the C99 implementations.
 
 ## Zero-copy protocol core
 
@@ -40,9 +41,25 @@ Tracks, stations, and login responses are offsets and lengths into the caller's 
 
 ## Release bake-off
 
-Four Nelua-authored release implementations coexist on `master` behind one ABI: `scan`, `hash`, `tiny`, and `dispatch`. `tools/bakeoff.sh` gates them on conformance and sanitizers, benchmarks eligible builds, measures object/header size, cross-compiles the winner, and promotes it to `dist/melodica.h`.
+Four Nelua-authored release implementations coexist on `master` behind one ABI. `tools/bakeoff.sh` runs `scan`, `hash`, `tiny`, `dispatch`, and native Blood through conformance, sanitizers, and interleaved lookup and track benchmarks. Only the four C99 headers enter release scoring. The script cross-compiles the winner and promotes it to `dist/melodica.h`.
 
-The release remains one dependency-free C99 header. Consumers do not need Nelua, Zig, Odin, Nim, Gambit, or any experimental compiler.
+The release remains one dependency-free C99 header. Consumers do not need any of the benchmark toolchains.
+
+## Native Blood implementation
+
+[`impl/blood`](impl/blood/) implements the full protocol ABI. The [lookup lab](lab/blood/) calls the same string lookup through its own entry point.
+
+```sh
+./tools/test-blood.sh        # Blood tests and C conformance, including ASan and UBSan
+./tools/build-blood.sh       # build/blood/melodica.a
+./tools/build-blood.sh lab   # build/blood/lab.a
+./tools/language-bakeoff.sh  # lab/BENCHMARK.tsv and lab/WINNER
+./tools/bakeoff.sh           # dist/BENCHMARK.tsv and the C99 release
+```
+
+The Blood scripts require Clang 16+ and a 64-bit host. They download and verify Blood 0.0.23 into `.cache/blood` on Linux x86-64-v3, Linux arm64, or macOS arm64. Set `BLOOD` to use an existing compiler and `BLOOD_CC` to select Clang. On Ubuntu, install `clang lld libclang-rt-dev` for the focused tests. Both bake-offs also need their other language toolchains.
+
+To link the native implementation on Linux, include `dist/melodica.h` with `MELODICA_IMPLEMENTATION` **undefined** and link `build/blood/melodica.a -lm -ldl -pthread`. The archive includes Blood's runtime. The JSON views and request writers use caller-owned memory.
 
 ## Development rule
 

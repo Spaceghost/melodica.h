@@ -18,7 +18,7 @@
 modular Nelua source
        |
        v
-Spaceghost/nelua-lang compact C profile
+Spaceghost/nelua compact C profile
        |
        v
 candidate .c files
@@ -54,6 +54,8 @@ score = 0.35 * generic_lookup_speed_ratio
 ```
 
 Each ratio is relative to the best candidate in that measurement from the same run. Timing uses the median of seven trials.
+
+Blood participates in the same timing rounds. The release script computes all four minima and selects the winning C99 header before appending Blood's row to `dist/BENCHMARK.tsv`. Its object size counts the object payload of the native archive, including runtime code. A dash marks the unavailable header size and release score.
 
 The benchmark harness compiles the caller separately from the header implementation, warms every candidate before measurement, then rotates candidate order each round and alternates lookup/track order. This does not turn shared CI into a laboratory instrument, but it removes several avoidable sources of benchmark theater.
 
@@ -98,7 +100,9 @@ The release profile therefore omits Nelua's host-ABI static assertions and inste
 
 `dispatch` keeps the generic lookup API but specializes the common whole-track path: one structural pass recognizes known keys by cheap length/first-byte dispatch followed by exact comparison. It exists because the bake-off showed that rescanning a realistic track once per desired field was several times slower. The extra source/object size still has to earn itself in the same weighted score as every other candidate.
 
-Station parsing and collection iteration are currently shared code. If they become a meaningful hot path, candidates may specialize them too, but only under the same ABI and correctness gates.
+`blood` uses a bounded byte search for a capital letter in camelCase keys, with a first-byte fallback. It verifies the entire quoted key and checks for a colon. For whole tracks it scans colons in one pass, using the final key byte to narrow the set of names to compare. The lab and protocol packages share the lookup implementation through `workspace.blood`.
+
+The C99 candidates share station parsing and collection iteration. If they become a meaningful hot path, candidates may specialize them too, but only under the same ABI and correctness gates.
 
 ## REST surface policy
 
@@ -110,7 +114,7 @@ Old libpiano remains useful as a map of product concepts, not as proof that an o
 
 ## Compiler fork policy
 
-Changes to `Spaceghost/nelua-lang` should be narrow and generally useful for distributable generated-C libraries. We prefer measuring emitted bytes before adding compiler transformations. Public `cexport`/`codename` names must never be shortened.
+Changes to `Spaceghost/nelua` should be narrow and generally useful for distributable generated-C libraries. We prefer measuring emitted bytes before adding compiler transformations. Public `cexport`/`codename` names must never be shortened.
 
 Release generation uses the compact profile with host-ABI assertions disabled. Debug/development Nelua builds may retain them.
 
