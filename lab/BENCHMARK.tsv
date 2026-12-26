@@ -1,9 +1,9 @@
 language	backend	ns_per_lookup	lookups_per_trial	linked_bytes	emitted_c_bytes	release_direct
-c	c99	596	1200000	10904	3029	yes
-nelua	c99-emitter	558	1200000	12128	4719	yes
-zig-c	c99-emitter	574	1200000	24280	37847	no
-zig-native	native	618	1200000	35592	0	no
-odin	native	636	1200000	5464	0	no
-blood	native	150	1200000	644864	0	no
-nim	c-emitter	612	1200000	46136	91927	no
-gambit	scheme-to-c	5614	1200000	6834456	622628	no
+c	c99	452	1200000	10992	3029	yes
+nelua	c99-emitter	268	1200000	12216	4719	yes
+zig-c	c99-emitter	342	1200000	24368	37836	no
+zig-native	native	330	1200000	35936	0	no
+odin	native	416	1200000	5696	0	no
+blood	native	94	1200000	638528	0	no
+nim	c-emitter	334	1200000	58766	106907	no
+gambit	scheme-to-c	2636	1200000	6957824	622628	no
