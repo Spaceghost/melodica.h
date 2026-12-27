@@ -49,6 +49,8 @@ The release remains one dependency-free C99 header. Consumers do not need any of
 
 ### WebAssembly from the release header
 
+The [live comparison](https://spacegho.st/use/melodica.h/#blood) runs the [C99 module](https://spacegho.st/melodica/app/melodica-core.wasm) and both Blood modules on editable JSON. It shows Wasm sizes and timings separately from the native shootouts. The [player](https://spacegho.st/melodica/app/) compiles the header's JSON writer into its own libpiano module and reads outgoing request fields directly from that module's memory.
+
 Run `./tools/build-wasm.sh` with Zig 0.16.0 and Node.js to build and test `build/wasm/melodica-core.wasm`. CI publishes the module as `melodica-core-wasm`. It has no host imports. Call `_initialize()` once, reserve space starting at `__heap_base.value` and grow the exported memory as needed. See [the loader](tools/wasm.mjs) and [ABI tests](tests/wasm-abi.mjs) for examples.
 
 After building both protocol modules, run `node bench/wasm.mjs` to compare their file sizes and median call times. The [Wasm results](dist/WASM.tsv) and [native results](dist/BENCHMARK.tsv) use the same track fixture.
@@ -71,7 +73,7 @@ To link the native implementation on Linux, include `dist/melodica.h` with `MELO
 
 ### WebAssembly
 
-Try the [live Blood demo](https://spacegho.st/use/melodica.h/#blood). It compares the track parser and the string lookup lab on editable JSON. The timing charts show native CI measurements. Download the hosted [protocol module](https://spacegho.st/melodica/app/melodica-blood.wasm) and [lookup module](https://spacegho.st/melodica/app/melodica-blood-lab.wasm) directly.
+Download the hosted [Blood protocol module](https://spacegho.st/melodica/app/melodica-blood.wasm) and [Blood lookup module](https://spacegho.st/melodica/app/melodica-blood-lab.wasm). The protocol and C99 modules implement the same 20 functions. Their initialization and memory allocation differ.
 
 With `wasm-ld` on your path, build and test both freestanding modules with Node.js.
 
