@@ -47,6 +47,12 @@ The [probe candidate](impl/probe/melodica.nelua) brings Blood's bounded key sear
 
 The release remains one dependency-free C99 header. Consumers do not need any of the benchmark toolchains.
 
+### Which compiler wins?
+
+The [compiler shootout](https://spacegho.st/use/melodica.h/#ftlc) builds that same header with FTLC, Zig cc, GCC and Clang. [Download the results](dist/COMPILERS.tsv) or [reproduce the comparison](bench/COMPILERS.md).
+
+Zig cc won all four native operations against FTLC. FTLC built faster and produced the smallest static program. In WebAssembly, FTLC won three operations and built faster. Zig cc produced a smaller, import-free module and escaped JSON faster. The two compilers split the twelve measures 6–6.
+
 ### WebAssembly from the release header
 
 The [live comparison](https://spacegho.st/use/melodica.h/#blood) runs the [C99 module](https://spacegho.st/melodica/app/melodica-core.wasm) and both Blood modules on editable JSON. It shows Wasm sizes and timings separately from the native shootouts. The [player](https://spacegho.st/melodica/app/) compiles the header's JSON writer into its own libpiano module and reads outgoing request fields directly from that module's memory.

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import {openWasm} from '../tools/wasm.mjs';
 
 // Exercise the public wasm32 C layout, including bytes just past each output.
-export function check(name, path) {
-  const {api, base, bytes, close} = openWasm(path, 4096);
-  const input = (s, at = 512) => [base + at, bytes.write(s, at)];
+export function check(name, path, open = openWasm) {
+  const {api, base: start, bytes, close, pointer = Number} = open(path, 4096);
+  const address = offset => pointer(start + offset);
+  const base = address(0);
+  const input = (s, at = 512) => [address(at), bytes.write(s, at)];
   const key = s => input(s, 256);
   const word = at => bytes.readUInt32LE(at);
   const slice = at => bytes.toString('utf8', 512 + word(at), 512 + word(at) + word(at + 4));
@@ -14,16 +16,16 @@ export function check(name, path) {
   const find = api[name + '_find_string'];
   reset();
   const json = input('{"note":"☀","songTitle":"Café\\n雪"}');
-  assert.equal(find(...json, ...key('songTitle'), base, base + 4), 0);
+  assert.equal(find(...json, ...key('songTitle'), base, address(4)), 0);
   assert.equal(slice(0), 'Café\\n雪');
   guard(8);
-  assert.equal(find(...json, ...key('missing'), base, base + 4), 1);
-  assert.equal(find(...json, 0, 0, base, base + 4), 4);
-  assert.equal(find(...input('{"x":"bad\\q"}'), ...key('x'), base, base + 4), 2);
-  assert.equal(find(...input('{"":"v"}'), ...key(''), base, base + 4), 0);
+  assert.equal(find(...json, ...key('missing'), base, address(4)), 1);
+  assert.equal(find(...json, pointer(0), 0, base, address(4)), 4);
+  assert.equal(find(...input('{"x":"bad\\q"}'), ...key('x'), base, address(4)), 2);
+  assert.equal(find(...input('{"":"v"}'), ...key(''), base, address(4)), 0);
   assert.equal(slice(0), 'v');
-  assert.equal(find(...input('{"xY":'), ...key('xY'), base, base + 4), 2);
-  assert.equal(find(...input('{"xYmore":"wrong","雪":"good"}'), ...key('雪'), base, base + 4), 0);
+  assert.equal(find(...input('{"xY":'), ...key('xY'), base, address(4)), 2);
+  assert.equal(find(...input('{"xYmore":"wrong","雪":"good"}'), ...key('雪'), base, address(4)), 0);
   assert.equal(slice(0), 'good');
   guard(8);
   if (name === 'lab') return close();
@@ -62,7 +64,7 @@ export function check(name, path) {
     const first = Object.keys(fields)[0];
     const list = input(JSON.stringify({[kind + 's']: [{[first]:'one'}, {[first]:'two'}]}));
     bytes.writeUInt32LE(0, 96);
-    const next = () => api['melodica_' + kind + '_next'](...list, base + 96, base);
+    const next = () => api['melodica_' + kind + '_next'](...list, address(96), base);
     for (const expected of ['one', 'two']) {
       assert.equal(next(), 0);
       assert.equal(slice(4), expected);
@@ -90,7 +92,7 @@ export function check(name, path) {
     const n = Buffer.byteLength(expected);
     for (const cap of [n - 1, n]) {
       reset();
-      assert.equal(api['melodica_' + fn](...params, base + 16, cap, base), cap < n ? 3 : 0, fn);
+      assert.equal(api['melodica_' + fn](...params, address(16), cap, base), cap < n ? 3 : 0, fn);
       assert.ok(word(0) <= cap);
       if (cap === n) assert.equal(word(0), n);
       assert.equal(bytes.toString('utf8', 16, 16 + word(0)), expected.slice(0, word(0)));

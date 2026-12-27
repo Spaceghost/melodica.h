@@ -1,4 +1,4 @@
-// Measure the two shipping modules, including the JS -> Wasm call. Initialize
+// Measure a pair of modules, including the JS -> Wasm call. Initialize
 // and copy the same fixture once outside the timed loop, as in the C harness.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -8,12 +8,20 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').trim()
 const payload = read('./payload.inc').split('\n').map(line => JSON.parse(line)).join('');
 const winner = read('../dist/WINNER');
 const jobs = {lookup: 20000, track: 60000, login: 120000, escape: 75000};
+const compilers = process.argv[2] === '--ftlc';
+function now() {
+  if (!compilers) return performance.now();
+  const {user, system} = process.threadCpuUsage();
+  return (user + system) / 1000;
+}
 
-function candidate(name, path) {
-  const {api, base, bytes, fileSize, close} = openWasm(new URL(path, import.meta.url), 4096);
+function candidate(name, path, open = openWasm) {
+  const {api, base: start, bytes, fileSize, close, pointer = Number} = open(new URL(path, import.meta.url), 4096);
+  // FTLC exports pointers as i64. Prepare all addresses before timing either compiler.
+  const base = pointer(start), len = pointer(start + 4), out = pointer(start + 16);
   let next = 512;
   function put(text) {
-    const ptr = base + next;
+    const ptr = pointer(start + next);
     next += bytes.write(text, next);
     return ptr;
   }
@@ -30,22 +38,22 @@ function candidate(name, path) {
   let status = 0;
   const run = {
     lookup() {
-      status |= api.melodica_find_string(json, n, audio, 8, base, base + 4);
-      status |= api.melodica_find_string(json, n, token, 10, base, base + 4);
-      status |= api.melodica_find_string(json, n, artist, 10, base, base + 4);
+      status |= api.melodica_find_string(json, n, audio, 8, base, len);
+      status |= api.melodica_find_string(json, n, token, 10, base, len);
+      status |= api.melodica_find_string(json, n, artist, 10, base, len);
       status |= api.melodica_find_u64(json, n, length, 11, base);
       status |= api.melodica_find_bool(json, n, allow, 9, base);
     },
     track() { status |= api.melodica_parse_track(json, n, base); },
     login() { status |= api.melodica_parse_login(login, account.length, base); },
-    escape() { status |= api.melodica_json_escape(raw, text.length, base + 16, 496, base); },
+    escape() { status |= api.melodica_json_escape(raw, text.length, out, 496, base); },
   };
   const samples = {};
   function trial(key, warmup) {
     const fn = run[key], loops = jobs[key];
-    const start = performance.now();
+    const start = now();
     for (let i = 0; i < loops; ++i) fn();
-    const ns = (performance.now() - start) * 1e6 / loops / (key === 'lookup' ? 5 : 1);
+    const ns = (now() - start) * 1e6 / loops / (key === 'lookup' ? 5 : 1);
     assert.equal(status, 0, name + ' / ' + key);
     if (!warmup) (samples[key] ??= []).push(ns);
   }
@@ -57,8 +65,20 @@ function candidate(name, path) {
   return {trial, report};
 }
 
-const a = candidate(winner, '../build/wasm/melodica-core.wasm');
-const b = candidate('blood', '../build/blood/melodica.wasm');
+let a, b;
+if (compilers) {
+  const {openFtlc} = await import('./ftlc-wasm.mjs');
+  const {check} = await import('../tests/wasm-abi.mjs');
+  const zig = new URL('../build/compilers/zig-cc.wasm', import.meta.url);
+  const ftlc = new URL('../build/compilers/ftlc.wasm', import.meta.url);
+  check('melodica', zig);
+  check('melodica', ftlc, openFtlc);
+  a = candidate('zig-cc', zig);
+  b = candidate('ftlc', ftlc, openFtlc);
+} else {
+  a = candidate(winner, '../build/wasm/melodica-core.wasm');
+  b = candidate('blood', '../build/blood/melodica.wasm');
+}
 for (let i = 0; i <= 7; ++i) {
   const keys = Object.keys(jobs);
   if (i % 2) keys.reverse();

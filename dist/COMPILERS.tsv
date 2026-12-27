@@ -1,0 +1,7 @@
+target	compiler	build_ms	file_bytes	lookup_ns	track_ns	login_ns	escape_ns
+linux-x64	zig-cc	340.41	701408	71	382	118	391
+linux-x64	ftlc	18.70	24448	88	449	128	619
+linux-x64	gcc	654.40	710640	82	445	86	250
+linux-x64	clang	339.17	723008	68	364	116	380
+wasm32	zig-cc	399.91	10499	557	1390	377	576
+wasm32	ftlc	33.91	48559	239	1088	263	732
