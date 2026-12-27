@@ -1,0 +1,3 @@
+name	wasm_bytes	lookup_ns	track_ns	login_ns	escape_ns
+probe	10499	249	617	167	465
+blood	25952	270	690	191	527

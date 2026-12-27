@@ -215,6 +215,7 @@ MELODICA_API int melodica_station_feedback_body(const char *station_id,
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 /* ------------------------------ DECLARATIONS ------------------------------ */
 static bool m_is_ws(char c);
 static bool m_is_hex(char c);
@@ -227,22 +228,17 @@ typedef int* nlcint_ptr;
 static int m_melodica_parse_bool_at(nlcchar_arr0_ptr json, size_t json_len, size_t pos, nlcint_ptr value);
 typedef uint64_t* nluint64_ptr;
 static int m_melodica_parse_u64_at(nlcchar_arr0_ptr json, size_t json_len, size_t pos, nluint64_ptr value);
+static bool m_melodica_key_at(nlcchar_arr0_ptr json, size_t quote, const char* key, size_t n);
+static int m_melodica_probe(nlcchar_arr0_ptr json, size_t len, nlcchar_arr0_ptr key, size_t n, nlcsize_ptr value);
 static bool m_putc(nlcchar_arr0_ptr output, size_t output_cap, nlcsize_ptr pos, char c);
 static bool m_append(nlcchar_arr0_ptr output, size_t output_cap, nlcsize_ptr pos, const char* input, size_t input_len);
 static bool m_append_u64(nlcchar_arr0_ptr output, size_t output_cap, nlcsize_ptr pos, uint64_t value);
 static bool m_append_bool(nlcchar_arr0_ptr output, size_t output_cap, nlcsize_ptr pos, int value);
 static char m_hex_digit(uint8_t v);
 static bool m_append_escaped(nlcchar_arr0_ptr output, size_t output_cap, nlcsize_ptr pos, nlcchar_arr0_ptr input, size_t input_len);
-static bool m_quote_is_escaped(nlcchar_arr0_ptr json, size_t pos);
-static int m_locate(nlcchar_arr0_ptr json, size_t json_len, nlcchar_arr0_ptr key, size_t key_len, nlcsize_ptr value_pos);
-static bool m_key_equal(nlcchar_arr0_ptr json, size_t start, size_t key_len, const char* key);
-typedef melodica_slice* melodica_slice_ptr;
-static void m_clear_slice(melodica_slice_ptr dst);
+static bool m_key_is(nlcchar_arr0_ptr bytes, size_t stop, const char* key, size_t n);
 typedef melodica_track_view* melodica_track_view_ptr;
-static void m_clear_track(melodica_track_view_ptr track);
-static int m_capture_string(nlcchar_arr0_ptr json, size_t json_len, size_t pos, melodica_slice_ptr dst, melodica_track_view_ptr track, uint32_t flag);
-static int m_capture_u64(nlcchar_arr0_ptr json, size_t json_len, size_t pos, nluint64_ptr dst, melodica_track_view_ptr track, uint32_t flag);
-static int m_capture_bool(nlcchar_arr0_ptr json, size_t json_len, size_t pos, nlcint_ptr dst, melodica_track_view_ptr track, uint32_t flag);
+typedef melodica_slice* melodica_slice_ptr;
 static void m_station_clear_slice(melodica_slice_ptr dst);
 typedef melodica_station_view* melodica_station_view_ptr;
 static int m_station_capture_string(const char* json, size_t json_len, const char* key, size_t key_len, melodica_slice_ptr dst, melodica_station_view_ptr station, uint32_t flag);
@@ -252,7 +248,7 @@ static int m_collection_skip_string(nlcchar_arr0_ptr json, size_t json_len, size
 static int m_collection_next_object(nlcchar_arr0_ptr json, size_t json_len, nlcsize_ptr cursor, nlcsize_ptr object_start, nlcsize_ptr object_end);
 static void m_collection_rebase_track(melodica_track_view_ptr track, size_t base);
 static void m_collection_rebase_station(melodica_station_view_ptr station, size_t base);
-static void m_clear_slice2(melodica_slice_ptr dst);
+static void m_clear_slice(melodica_slice_ptr dst);
 typedef melodica_login_view* melodica_login_view_ptr;
 static int m_capture(const char* json, size_t json_len, const char* key, size_t key_len, melodica_slice_ptr dst, melodica_login_view_ptr login, uint32_t flag);
 /* ------------------------------ DEFINITIONS ------------------------------- */
@@ -356,6 +352,54 @@ int m_melodica_parse_u64_at(nlcchar_arr0_ptr json, size_t json_len, size_t pos, 
   }
   (*value) = v;
   return 0;
+}
+bool m_melodica_key_at(nlcchar_arr0_ptr json, size_t quote, const char* key, size_t n) {
+  if((json[quote] != '"' || memcmp((void*)(&json[(quote + 1)]), (void*)key, n) != 0)) {
+    return false;
+  }
+  size_t start = quote;
+  while((start > 0 && json[(start - 1)] == '\\')) {
+    start = (start - 1);
+  }
+  return (((quote - start) % 2) == 0);
+}
+int m_melodica_probe(nlcchar_arr0_ptr json, size_t len, nlcchar_arr0_ptr key, size_t n, nlcsize_ptr value) {
+  if((len < 3 || n > (len - 3))) {
+    return 1;
+  }
+  size_t delta = 0U;
+  int needle = 34;
+  if(n > 0) {
+    delta = 1U;
+    needle = (int)key[0];
+    size_t k = 0U;
+    while(k < n) {
+      if((key[k] >= 'A' && key[k] <= 'Z')) {
+        delta = (k + 1);
+        needle = (int)key[k];
+        break;
+      }
+      k = (k + 1);
+    }
+  }
+  size_t limit = ((len - n) - 2);
+  size_t i = 0U;
+  while(i < limit) {
+    void* hit = memchr((void*)(&json[(i + delta)]), needle, (limit - i));
+    if(hit == (void*)NULL) {
+      break;
+    }
+    size_t quote = (((uintptr_t)hit - (uintptr_t)json) - delta);
+    i = (quote + 1);
+    if((json[(i + n)] == '"' && m_melodica_key_at(json, quote, (char*)key, n))) {
+      size_t colon = m_melodica_skip_ws(json, len, ((i + n) + 1));
+      if((colon < len && json[colon] == ':')) {
+        (*value) = (colon + 1);
+        return 0;
+      }
+    }
+  }
+  return 1;
 }
 bool m_putc(nlcchar_arr0_ptr output, size_t output_cap, nlcsize_ptr pos, char c) {
   if((*pos) >= output_cap) {
@@ -598,44 +642,6 @@ int melodica_station_feedback_body(const char* station_id, size_t station_id_len
   (*output_len) = pos;
   return 0;
 }
-bool m_quote_is_escaped(nlcchar_arr0_ptr json, size_t pos) {
-  if(pos == 0) {
-    return false;
-  }
-  size_t n = 0U;
-  size_t i = pos;
-  while(i > 0) {
-    i = (i - 1);
-    if(json[i] != 92) {
-      break;
-    }
-    n = (n + 1);
-  }
-  return ((n % 2) != 0);
-}
-int m_locate(nlcchar_arr0_ptr json, size_t json_len, nlcchar_arr0_ptr key, size_t key_len, nlcsize_ptr value_pos) {
-  if((key_len + 2) > json_len) {
-    return 1;
-  }
-  size_t i = 0U;
-  while(((i + key_len) + 2) <= json_len) {
-    if((json[i] == 34 && (!m_quote_is_escaped(json, i)))) {
-      size_t k = 0U;
-      while((k < key_len && json[((i + 1) + k)] == key[k])) {
-        k = (k + 1);
-      }
-      if((k == key_len && json[((i + 1) + key_len)] == 34)) {
-        size_t after = m_melodica_skip_ws(json, json_len, ((i + key_len) + 2));
-        if((after < json_len && json[after] == 58)) {
-          (*value_pos) = (after + 1);
-          return 0;
-        }
-      }
-    }
-    i = (i + 1);
-  }
-  return 1;
-}
 int melodica_find_string(const char* json, size_t json_len, const char* key, size_t key_len, nlcsize_ptr value_offset, nlcsize_ptr value_len) {
   if((((json == (char*)NULL || key == (char*)NULL) || value_offset == (nlcsize_ptr)NULL) || value_len == (nlcsize_ptr)NULL)) {
     return 4;
@@ -643,7 +649,7 @@ int melodica_find_string(const char* json, size_t json_len, const char* key, siz
   nlcchar_arr0_ptr json_bytes = ((nlcchar_arr0_ptr)json);
   nlcchar_arr0_ptr key_bytes = ((nlcchar_arr0_ptr)key);
   size_t pos = 0U;
-  int status = m_locate(json_bytes, json_len, key_bytes, key_len, (&pos));
+  int status = m_melodica_probe(json_bytes, json_len, key_bytes, key_len, (&pos));
   if(status != 0) {
     return status;
   }
@@ -656,7 +662,7 @@ int melodica_find_bool(const char* json, size_t json_len, const char* key, size_
   nlcchar_arr0_ptr json_bytes = ((nlcchar_arr0_ptr)json);
   nlcchar_arr0_ptr key_bytes = ((nlcchar_arr0_ptr)key);
   size_t pos = 0U;
-  int status = m_locate(json_bytes, json_len, key_bytes, key_len, (&pos));
+  int status = m_melodica_probe(json_bytes, json_len, key_bytes, key_len, (&pos));
   if(status != 0) {
     return status;
   }
@@ -669,135 +675,103 @@ int melodica_find_u64(const char* json, size_t json_len, const char* key, size_t
   nlcchar_arr0_ptr json_bytes = ((nlcchar_arr0_ptr)json);
   nlcchar_arr0_ptr key_bytes = ((nlcchar_arr0_ptr)key);
   size_t pos = 0U;
-  int status = m_locate(json_bytes, json_len, key_bytes, key_len, (&pos));
+  int status = m_melodica_probe(json_bytes, json_len, key_bytes, key_len, (&pos));
   if(status != 0) {
     return status;
   }
   return m_melodica_parse_u64_at(json_bytes, json_len, pos, value);
 }
-bool m_key_equal(nlcchar_arr0_ptr json, size_t start, size_t key_len, const char* key) {
-  nlcchar_arr0_ptr wanted = ((nlcchar_arr0_ptr)key);
-  size_t i = 0U;
-  while(i < key_len) {
-    if(json[(start + i)] != wanted[i]) {
-      return false;
-    }
-    i = (i + 1);
-  }
-  return true;
+bool m_key_is(nlcchar_arr0_ptr bytes, size_t stop, const char* key, size_t n) {
+  return (stop > n && m_melodica_key_at(bytes, ((stop - n) - 1), key, n));
 }
-void m_clear_slice(melodica_slice_ptr dst) {
-  dst->offset = 0U;
-  dst->length = 0U;
-}
-void m_clear_track(melodica_track_view_ptr track) {
-  track->present = 0U;
-  m_clear_slice((&track->song_title));
-  m_clear_slice((&track->artist_name));
-  m_clear_slice((&track->album_title));
-  m_clear_slice((&track->track_token));
-  m_clear_slice((&track->station_id));
-  m_clear_slice((&track->audio_url));
-  m_clear_slice((&track->audio_encoding));
-  track->track_length = 0U;
-  track->allow_skip = 0;
-}
-int m_capture_string(nlcchar_arr0_ptr json, size_t json_len, size_t pos, melodica_slice_ptr dst, melodica_track_view_ptr track, uint32_t flag) {
-  int status = m_melodica_parse_string_at(json, json_len, pos, (&dst->offset), (&dst->length));
-  if(status == 0) {
-    track->present = (track->present | flag);
-  }
-  return status;
-}
-int m_capture_u64(nlcchar_arr0_ptr json, size_t json_len, size_t pos, nluint64_ptr dst, melodica_track_view_ptr track, uint32_t flag) {
-  int status = m_melodica_parse_u64_at(json, json_len, pos, dst);
-  if(status == 0) {
-    track->present = (track->present | flag);
-  }
-  return status;
-}
-int m_capture_bool(nlcchar_arr0_ptr json, size_t json_len, size_t pos, nlcint_ptr dst, melodica_track_view_ptr track, uint32_t flag) {
-  int status = m_melodica_parse_bool_at(json, json_len, pos, dst);
-  if(status == 0) {
-    track->present = (track->present | flag);
-  }
-  return status;
-}
-int melodica_parse_track(const char* json, size_t json_len, melodica_track_view_ptr track) {
+int melodica_parse_track(const char* json, size_t len, melodica_track_view_ptr track) {
   if((json == (char*)NULL || track == ((melodica_track_view_ptr)NULL))) {
     return 4;
   }
-  m_clear_track(track);
+  (*track) = (melodica_track_view){0};
   nlcchar_arr0_ptr bytes = ((nlcchar_arr0_ptr)json);
   size_t i = 0U;
-  while(i < json_len) {
-    if(bytes[i] != 34) {
-      i = (i + 1);
+  while(i < len) {
+    void* hit = memchr((void*)(&bytes[i]), 58, (len - i));
+    if(hit == (void*)NULL) {
+      break;
+    }
+    size_t colon = (size_t)((uintptr_t)hit - (uintptr_t)bytes);
+    i = (colon + 1);
+    size_t k = colon;
+    while((k > 0 && (((bytes[(k - 1)] == ' ' || bytes[(k - 1)] == '\t') || bytes[(k - 1)] == '\r') || bytes[(k - 1)] == '\n'))) {
+      k = (k - 1);
+    }
+    if((k < 2 || bytes[(k - 1)] != '"')) {
       continue;
     }
-    size_t start = (i + 1);
-    size_t j = start;
-    bool escaped = false;
-    while(j < json_len) {
-      char c = bytes[j];
-      if(c == 92) {
-        escaped = true;
-        j = (j + 1);
-        if(j >= json_len) {
-          return 2;
-        }
-        j = (j + 1);
-      } else if(c == 34) {
-        break;
-      } else if((c >= 0 && c < 32)) {
-        return 2;
-      } else {
-        j = (j + 1);
+    size_t stop = (k - 1);
+    char last = bytes[(stop - 1)];
+    uint32_t flag = 0U;
+    melodica_slice_ptr dest = ((melodica_slice_ptr)NULL);
+    if(last == 'e') {
+      if(m_key_is(bytes, stop, (char*)"songTitle", 9U)) {
+        uint32_t nl1 = 1U;
+        melodica_slice_ptr nl2 = (&track->song_title);
+        flag = nl1;
+        dest = nl2;
+      } else if(m_key_is(bytes, stop, (char*)"artistName", 10U)) {
+        uint32_t nl3 = 2U;
+        melodica_slice_ptr nl4 = (&track->artist_name);
+        flag = nl3;
+        dest = nl4;
+      } else if(m_key_is(bytes, stop, (char*)"albumTitle", 10U)) {
+        uint32_t nl5 = 4U;
+        melodica_slice_ptr nl6 = (&track->album_title);
+        flag = nl5;
+        dest = nl6;
+      }
+    } else if((last == 'n' && m_key_is(bytes, stop, (char*)"trackToken", 10U))) {
+      uint32_t nl7 = 8U;
+      melodica_slice_ptr nl8 = (&track->track_token);
+      flag = nl7;
+      dest = nl8;
+    } else if((last == 'd' && m_key_is(bytes, stop, (char*)"stationId", 9U))) {
+      uint32_t nl9 = 16U;
+      melodica_slice_ptr nl10 = (&track->station_id);
+      flag = nl9;
+      dest = nl10;
+    } else if((last == 'L' && m_key_is(bytes, stop, (char*)"audioURL", 8U))) {
+      uint32_t nl11 = 32U;
+      melodica_slice_ptr nl12 = (&track->audio_url);
+      flag = nl11;
+      dest = nl12;
+    } else if((last == 'g' && m_key_is(bytes, stop, (char*)"audioEncoding", 13U))) {
+      uint32_t nl13 = 64U;
+      melodica_slice_ptr nl14 = (&track->audio_encoding);
+      flag = nl13;
+      dest = nl14;
+    } else if((last == 'h' && m_key_is(bytes, stop, (char*)"trackLength", 11U))) {
+      flag = 128U;
+    } else if((last == 'p' && m_key_is(bytes, stop, (char*)"allowSkip", 9U))) {
+      flag = 256U;
+    }
+    if((flag == 0 || (track->present & flag) != 0)) {
+      continue;
+    }
+    int status = 0;
+    if(flag == 128U) {
+      status = m_melodica_parse_u64_at(bytes, len, i, (&track->track_length));
+    } else if(flag == 256U) {
+      status = m_melodica_parse_bool_at(bytes, len, i, (&track->allow_skip));
+    } else {
+      status = m_melodica_parse_string_at(bytes, len, i, (&dest->offset), (&dest->length));
+      if(status == 0) {
+        i = ((dest->offset + dest->length) + 1);
       }
     }
-    if(j >= json_len) {
-      return 2;
+    if(status != 0) {
+      return status;
     }
-    size_t after = m_melodica_skip_ws(bytes, json_len, (j + 1));
-    if((((!escaped) && after < json_len) && bytes[after] == 58)) {
-      size_t key_len = (j - start);
-      size_t value_pos = (after + 1);
-      int status = 0;
-      if(((key_len == 8 && bytes[start] == 97) && m_key_equal(bytes, start, 8U, (char*)"audioURL"))) {
-        status = m_capture_string(bytes, json_len, value_pos, (&track->audio_url), track, 32U);
-      } else if(key_len == 9) {
-        if((bytes[start] == 97 && m_key_equal(bytes, start, 9U, (char*)"allowSkip"))) {
-          status = m_capture_bool(bytes, json_len, value_pos, (&track->allow_skip), track, 256U);
-        } else if(bytes[start] == 115) {
-          if(m_key_equal(bytes, start, 9U, (char*)"songTitle")) {
-            status = m_capture_string(bytes, json_len, value_pos, (&track->song_title), track, 1U);
-          } else if(m_key_equal(bytes, start, 9U, (char*)"stationId")) {
-            status = m_capture_string(bytes, json_len, value_pos, (&track->station_id), track, 16U);
-          }
-        }
-      } else if(key_len == 10) {
-        if((bytes[start] == 116 && m_key_equal(bytes, start, 10U, (char*)"trackToken"))) {
-          status = m_capture_string(bytes, json_len, value_pos, (&track->track_token), track, 8U);
-        } else if(bytes[start] == 97) {
-          if(m_key_equal(bytes, start, 10U, (char*)"artistName")) {
-            status = m_capture_string(bytes, json_len, value_pos, (&track->artist_name), track, 2U);
-          } else if(m_key_equal(bytes, start, 10U, (char*)"albumTitle")) {
-            status = m_capture_string(bytes, json_len, value_pos, (&track->album_title), track, 4U);
-          }
-        }
-      } else if(((key_len == 11 && bytes[start] == 116) && m_key_equal(bytes, start, 11U, (char*)"trackLength"))) {
-        status = m_capture_u64(bytes, json_len, value_pos, (&track->track_length), track, 128U);
-      } else if(((key_len == 13 && bytes[start] == 97) && m_key_equal(bytes, start, 13U, (char*)"audioEncoding"))) {
-        status = m_capture_string(bytes, json_len, value_pos, (&track->audio_encoding), track, 64U);
-      }
-      if(status != 0) {
-        return status;
-      }
-      if(track->present == 511U) {
-        return 0;
-      }
+    track->present = (track->present | flag);
+    if(track->present == 511U) {
+      break;
     }
-    i = (j + 1);
   }
   return 0;
 }
@@ -1067,7 +1041,7 @@ int melodica_station_next(const char* json, size_t json_len, nlcsize_ptr cursor,
   m_collection_rebase_station(station, start);
   return 0;
 }
-void m_clear_slice2(melodica_slice_ptr dst) {
+void m_clear_slice(melodica_slice_ptr dst) {
   dst->offset = 0U;
   dst->length = 0U;
 }
@@ -1091,10 +1065,10 @@ int melodica_parse_login(const char* json, size_t json_len, melodica_login_view_
     return 4;
   }
   login->present = 0U;
-  m_clear_slice2((&login->auth_token));
-  m_clear_slice2((&login->username));
-  m_clear_slice2((&login->web_name));
-  m_clear_slice2((&login->user_id));
+  m_clear_slice((&login->auth_token));
+  m_clear_slice((&login->username));
+  m_clear_slice((&login->web_name));
+  m_clear_slice((&login->user_id));
   int status = m_capture(json, json_len, (char*)"authToken", 9U, (&login->auth_token), login, 1U);
   if(status != 0) {
     return status;
